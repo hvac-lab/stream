@@ -700,10 +700,11 @@ function checkItems(detail) {
   if (!groups.some(g => g.items.length)) return null;
   return { intro: intro.join(" "), groups };
 }
-// a check item with its "OK" in green (Russ, 2026-11-29: "Change OK green for these")
+// a check item with its good words in green (Russ, 2026-11-29: "Change OK green for these"; "audio live, video live
+// change to green. also to green the 0%")
 function okify(text) {
   const out = document.createDocumentFragment();
-  String(text).split(/\b(OK)\b/).forEach((p, i) => { if (p) out.append(i % 2 ? el("span", { class: "okword" }, p) : p); });
+  String(text).split(/(\bOK\b|\baudio live\b|\bvideo live\b|\b0%)/).forEach((p, i) => { if (p) out.append(i % 2 ? el("span", { class: "okword" }, p) : p); });
   return out;
 }
 function stepBody(run, s) {
