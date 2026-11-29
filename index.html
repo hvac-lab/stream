@@ -1303,8 +1303,13 @@ async function loadAnn() {
   if (demo && params.get("churchfile") && !state.churchMap) { try { state.churchMap = await (await fetch(params.get("churchfile"), { cache: "no-store" })).json(); } catch {} }
   if (demo) { state.ann = demoAnn(); state.annAt = Date.now(); return; }
   const base = "service_date,am,pm,combined,updated_at";
-  let { data, error } = await state.sb.from("stream_announcements").select(base + ",prayers,prayers_carried,prayers_by,prayers_at,food,food_by,food_at")
+  const cols8 = ",prayers,prayers_carried,prayers_by,prayers_at,food,food_by,food_at";
+  // the email as a person saved it (Edit + Save; supabase\stream_status_15.sql)
+  let { data, error } = await state.sb.from("stream_announcements").select(base + cols8 + ",email_html,email_by,email_at")
     .order("service_date", { ascending: false }).limit(104);
+  // until supabase\stream_status_15.sql has been run the saved-email columns are missing: load without them (Save says so)
+  state.noEmailSave = !!(error && /email_/i.test(error.message || ""));
+  if (state.noEmailSave) ({ data, error } = await state.sb.from("stream_announcements").select(base + cols8).order("service_date", { ascending: false }).limit(104));
   // until supabase\stream_status_8.sql has been run the prayer / food columns are missing: load without them, boxes wait
   state.noPrayers = !!(error && /prayers|food/i.test(error.message || ""));
   if (state.noPrayers) ({ data, error } = await state.sb.from("stream_announcements").select(base).order("service_date", { ascending: false }).limit(104));
@@ -2100,19 +2105,47 @@ const DEMO_COMM = { collections: { 11: "ACCFS", 12: "General Fund AND Building F
   calendar: { "2026-11": { 1: ["Lunch: (family)"], 4: ["Brookings", "Church 7:00", "Church 7:30"], 8: ["Lunch: (family)", "Bible Class SLH 4:30"],
       15: ["Lunch: (family)"], 18: ["Rochester", "Church 7:00", "Church 7:30"], 22: ["Lunch: (family)"], 25: ["Thanksgiving", "service 7:30"], 26: ["THANKSGIVING"], 29: ["Lunch: (family)"] },
     "2026-12": { 2: ["Church 7:30"], 13: ["Lunch: (family)", "Christmas Program 12:30", "Caroling 2:45", "Potluck 5:00"], 16: ["Church 7:30"], 25: ["CHRISTMAS", "Service 10am"] } } };
+// The saved email (Russ, 2026-11-29: "allow to edit the whole announcement at once, with a save button, and that is put
+// in the db"): Edit makes the email editable, Save stores it as a whole in stream_announcements.email_html
+// (stream_set_email, supabase\stream_status_15.sql) so everyone on the list sees the same version on every device,
+// Copy / Create draft / Open Gmail use it, the church PC never changes it and reads it the next Sunday (events to the
+// calendar, prayer requests carried, reference for names) instead of the sent email in Gmail. Reset throws the saved
+// email away and shows the PC's version again. The calendar pictures are not stored: the saved email keeps a
+// placeholder per month (data-cal) and the page draws the current pictures into it (stripCalPics / fillCalPics).
+function stripCalPics(html) {
+  const d = document.createElement("div"); d.innerHTML = String(html || "");
+  d.querySelectorAll('img[alt$=" calendar"]').forEach(i => { i.setAttribute("data-cal", i.getAttribute("alt")); i.removeAttribute("src"); });
+  return d.innerHTML;
+}
+function fillCalPics(html, pic) {
+  const d = document.createElement("div"); d.innerHTML = String(html || "");
+  d.querySelectorAll("img[data-cal]").forEach(i => {
+    const p = pic && pic.pics.find(p => p.label + " calendar" === i.getAttribute("data-cal"));
+    if (p) { i.src = p.url; i.setAttribute("width", p.width); } else i.remove();
+  });
+  return d.innerHTML;
+}
 function commEmail(row) {
   const key = row.service_date;
   state.commOpen = state.commOpen || new Set();
   state.commEdit = state.commEdit || new Set();
-  const saved = store.get("mail." + key, null);
+  state.mailDraft = state.mailDraft || {};          // edits not saved yet, per Sunday, in this browser only
   const editing = state.commEdit.has(key);
   const d = parseYmd(key);
-  const subject = String((state.comm || {}).subject || "Morris North Communication {date}").replace("{date}", `${d.getMonth() + 1}.${d.getDate()}.${String(d.getFullYear()).slice(2)}`);
+  const T = state.comm || (demo ? DEMO_COMM : {});
+  const subject = String(T.subject || "Morris North Communication {date}").replace("{date}", `${d.getMonth() + 1}.${d.getDate()}.${String(d.getFullYear()).slice(2)}`);
+  const calPic = calendarPicture(T, d);
+  // edits made with the old Edit (kept in this browser only, before 2026-11-29) become an unsaved draft once
+  if (!(key in state.mailDraft) && !row.email_html) { const old = store.get("mail." + key, null); if (old) { state.mailDraft[key] = old; store.set("mail." + key, null); } }
+  const saved = row.email_html ? fillCalPics(row.email_html, calPic) : null;
+  const draft = state.mailDraft[key];
   const prev = el("div", { class: "mailprev", contenteditable: editing ? "true" : null });
-  prev.innerHTML = newTabLinks(saved || commHtml(row));
-  prev.addEventListener("input", () => store.set("mail." + key, prev.innerHTML));
+  prev.innerHTML = newTabLinks(draft != null ? draft : (saved || commHtml(row)));
+  const whoSaved = (e) => { const u = (state.users || []).find(x => (x.email || "").toLowerCase() === String(e || "").toLowerCase()); return (u && u.name) || e || "someone on the list"; };
+  const savedText = row.email_html ? `Saved ${fmtDate(new Date(row.email_at))} ${fmtTime(new Date(row.email_at))} by ${whoSaved(row.email_by)}. Everyone sees this version; the church PC reads it next Sunday. Reset shows the PC's version again.` : "";
   // no "Made from Sunday's recording." (Russ, 2026-11-22: "Remove Made from Sunday's recording.")
-  const msg = el("span", { class: "hint" }, saved ? "Your edits (kept in this browser). Reset shows changes made in the boxes above." : "");
+  const msg = el("span", { class: "hint" }, draft != null ? "Not saved yet. Press Save so everyone sees it and the church PC uses it next Sunday." : savedText);
+  prev.addEventListener("input", () => { state.mailDraft[key] = prev.innerHTML; msg.textContent = "Not saved yet. Press Save so everyone sees it and the church PC uses it next Sunday."; save.disabled = false; });
   const copy = el("button", { class: "small", onclick: async () => {
     const html = prev.innerHTML, text = prev.innerText;
     try {
@@ -2128,7 +2161,7 @@ function commEmail(row) {
   state.draftReq = state.draftReq || {};
   const drafts = "https://mail.google.com/mail/?authuser=mnorthacc@gmail.com#drafts";
   const dr = state.draftReq[key];
-  if (dr && !saved) msg.textContent = dr.text;
+  if (dr && draft == null && !row.email_html) msg.textContent = dr.text;
   const draftBtn = el("button", { class: "small", disabled: dr && dr.busy ? "" : null, onclick: async () => {
     if (demo) { msg.textContent = "Demo: no draft made."; return; }
     const show = (text, busy) => { state.draftReq[key] = { text, busy }; msg.textContent = text; draftBtn.disabled = !!busy; };
@@ -2149,9 +2182,31 @@ function commEmail(row) {
   } }, "Create draft");
   const openDrafts = el("a", { class: "small", href: drafts, target: "_blank", rel: "noopener" }, "Gmail drafts");
   const edit = el("button", { class: "small" + (editing ? " on" : ""), onclick: () => { if (editing) state.commEdit.delete(key); else state.commEdit.add(key); render(); } }, editing ? "Done editing" : "Edit");
-  const reset = saved ? el("button", { class: "small", onclick: () => { store.set("mail." + key, null); render(); } }, "Reset") : null;
+  // Save: the email as shown (edits included, calendar pictures as placeholders) goes to the database for everyone
+  const save = el("button", { class: "small", disabled: draft != null ? null : "", onclick: async () => {
+    const html = stripCalPics(prev.innerHTML);
+    if (!demo) {
+      if (state.noEmailSave) { msg.textContent = "Saving the email is not set up yet (supabase\\stream_status_15.sql has not been run)."; return; }
+      save.disabled = true; msg.textContent = "Saving…";
+      const { error } = await state.sb.rpc("stream_set_email", { p_date: key, p_html: html });
+      if (error) { save.disabled = false; msg.textContent = "Not saved: " + error.message; return; }
+    }
+    Object.assign(row, { email_html: html, email_at: new Date().toISOString(), email_by: demo ? "demo (not saved)" : (state.user && state.user.email) || "" });
+    delete state.mailDraft[key]; state.commEdit.delete(key); render();
+  } }, "Save");
+  // Reset: unsaved edits are dropped; a saved email is removed from the database (asked first) and the PC's version shows
+  const reset = (draft != null || row.email_html) ? el("button", { class: "small", onclick: async () => {
+    if (draft != null) { delete state.mailDraft[key]; render(); return; }
+    if (!confirm("Throw away the saved email and show the church PC's version again (for everyone)?")) return;
+    if (!demo) {
+      msg.textContent = "Resetting…";
+      const { error } = await state.sb.rpc("stream_set_email", { p_date: key, p_html: null });
+      if (error) { msg.textContent = "Not reset: " + error.message; return; }
+    }
+    Object.assign(row, { email_html: null, email_at: null, email_by: null });
+    state.commEdit.delete(key); render();
+  } }, draft != null ? "Drop edits" : "Reset") : null;
   // the calendar picture on its own: a picture pasted into Gmail always stays (Ctrl+V where it should go)
-  const calPic = calendarPicture(state.comm || (demo ? DEMO_COMM : {}), d);
   const copyCal = calPic ? el("button", { class: "small", onclick: async () => {
     try {
       const blob = await (await fetch(calPic.url)).blob();
@@ -2175,7 +2230,7 @@ function commEmail(row) {
     el("summary", {}, "Email: ", el("b", {}, subject)),
     // no Food for Thought / Prayer Requests boxes here any more (Russ, 2026-11-22: "Remove the edit for these"); they
     // are filled in with Edit in the email itself. sectionBox() stays for the saved / carried lists (row.food, row.prayers).
-    el("div", { class: "mailbar" }, draftBtn, copy, edit, reset, gmail, copyCal, openDrafts, msg),
+    el("div", { class: "mailbar" }, draftBtn, copy, edit, save, reset, gmail, copyCal, openDrafts, msg),
     prev);
   det.addEventListener("toggle", () => { if (det.open) state.commOpen.add(key); else state.commOpen.delete(key); });
   return det;
@@ -2367,7 +2422,7 @@ function renderProcessMap() {
         step(6, "Stream stopped", "Stops OBS and Rocket Broadcaster and lets the recordings finish writing. Three ways, whichever comes first: near the end the PC watches the platform in the camera picture and stops 5 minutes after the ministers have walked off (a kneeling prayer is shorter); anyone on the list can press “Service is over: stop the stream now” on the Now tab (the PC stops within a minute); or the set time. If the stream was already stopped, the set time does nothing more. Then on to step 7.", ["Camera", "OBS", "Rocket Broadcaster", "Now tab"])),
       phase("After", "about 30 to 40 minutes, no one needed",
         step(7, "Speaker, readings and hymns found", "The PC writes out every word of the service, recognizes the minister by voice, matches the readings to the King James Bible and picks up the announced hymns. Before the service the hymn numbers are looked up in the Tabernacle / Hymns of Zion book first, from the hymn right before the service (5 min before a minister is first heard) in Zion's Harp first; a hymnal named in the announcement wins. Books not used on a normal Sunday (Gospel Hymns, Hymns of Worship, Zion's Melodies, Children's Harp) count only when the announcer names them; a number that is in none of the books in use stays a number without a title, unless the words sung name the hymn, and then the PC remembers that number for next time (since Nov 29, 2026).", ["Church PC only"]),
-        step(null, "Announcements (Sundays)", "From the last minutes of the recording the PC sends only the words after the closing prayer to Claude, together with the church office's recent emails (mnorthacc, last 3 weeks, read only) as reference for the spelling of names, dates, times and places (since Nov 29, 2026), and Claude lists the greetings from other churches (names and places from AC Central's church list) and the announcements. After the afternoon service the morning's and afternoon's are combined, each once, on the Announcements tab (with the weekly email, its calendar from the church Google Calendar, read every minute on Sunday afternoons, hourly otherwise); the greetings (Sundays and Wednesdays) on the Greetings tab, counted by church for a time frame, with a map of all our churches. Food for Thought is written by Claude after the afternoon service: one verse a minister used for his main point (King James text) and one sentence on that point; Prayer Requests are carried from the week before and new ones are taken from the office's emails of the last two weeks (since Nov 29, 2026); both can be changed with Edit in the email. \"Create draft\" has the PC save the email as a Gmail draft in mnorthacc@gmail.com within a minute; a person adds the recipients and sends it. After the afternoon service, dated events in the announcements that are not on the church calendar yet are added to it automatically (never a funeral or a visitation), and a phone text lists them (delete any that were misheard). After each Sunday service the PC also reads last week's sent email: its upcoming events go on the calendar and its prayer requests into this week's list (the announcements list itself stays what was said over the pulpit that day). \"Calendar changes\" on the tab's Changes sub tab: lunch swaps and coming events written in plain words; the PC lists the changes, a person checks and edits them and presses Confirm, then the PC changes the church calendar (repeating entries are changed in Google Calendar itself).", ["Claude API", "Google Calendar", "Gmail (mnorthacc)", "Announcements tab"]),
+        step(null, "Announcements (Sundays)", "From the last minutes of the recording the PC sends only the words after the closing prayer to Claude, together with the church office's recent emails (mnorthacc, last 3 weeks, read only) as reference for the spelling of names, dates, times and places (since Nov 29, 2026), and Claude lists the greetings from other churches (names and places from AC Central's church list) and the announcements. After the afternoon service the morning's and afternoon's are combined, each once, on the Announcements tab (with the weekly email, its calendar from the church Google Calendar, read every minute on Sunday afternoons, hourly otherwise); the greetings (Sundays and Wednesdays) on the Greetings tab, counted by church for a time frame, with a map of all our churches. Food for Thought is written by Claude after the afternoon service: one verse a minister used for his main point (King James text) and one sentence on that point; Prayer Requests are carried from the week before and new ones are taken from the office's emails of the last two weeks (since Nov 29, 2026). The whole email can be changed with Edit and kept with Save (since Nov 29, 2026): everyone on the list then sees the saved version, Copy and Create draft use it, the PC never changes it, and the next Sunday the PC reads the saved email instead of the one sent from Gmail (Reset shows the PC's version again). \"Create draft\" has the PC save the email as a Gmail draft in mnorthacc@gmail.com within a minute; a person adds the recipients and sends it. After the afternoon service, dated events in the announcements that are not on the church calendar yet are added to it automatically (never a funeral or a visitation), and a phone text lists them (delete any that were misheard). After each Sunday service the PC also reads last week's email (the one saved on the page, else the one sent from mnorthacc's Gmail): its upcoming events go on the calendar and its prayer requests into this week's list (the announcements list itself stays what was said over the pulpit that day). \"Calendar changes\" on the tab's Changes sub tab: lunch swaps and coming events written in plain words; the PC lists the changes, a person checks and edits them and presses Confirm, then the PC changes the church calendar (repeating entries are changed in Google Calendar itself).", ["Claude API", "Google Calendar", "Gmail (mnorthacc)", "Announcements tab"]),
         step(null, "Thoughts (Bible questions on the day)", "After the last service of the day (Sunday afternoon, Wednesday evening) Claude writes 11 questions on the Bible chapters read that day: 3 easy, 4 harder, 2 really hard and 2 for self-reflection, 100% from the King James text of those chapters and nothing else (no sermon, no other source; only that text is sent). Every question names its verse and carries the exact words its answer comes from; the PC checks that the verse was read and the words are there, and drops any question that fails. They show on the Thoughts tab, by date with the chapters read, only for people whose Thoughts box is checked on the Admin tab.", ["Claude API", "Thoughts tab"]),
         step(8, "Recording trimmed", "Cuts the quiet time before and after the service. The originals are kept.", ["Church PC only"]),
         step(9, "Video uploaded to Vimeo", "Uploads the trimmed video, unlisted, to the Morris North folder.", ["Vimeo"]),
