@@ -127,6 +127,7 @@
   .detail ul.checklist li { margin: 1px 0; }
   .detail ul.checklist li.bad { color: var(--critical); font-weight: 600; }
   .detail ul.checklist li.warn { color: var(--ink); font-weight: 600; }
+  .detail ul.checklist .okword { color: var(--good); font-weight: 700; }   /* "OK" in green (Russ, 2026-11-29) */
   .detail .checkgroup { margin-top: 4px; font-weight: 650; }
   a { color: var(--s1); }
   .banner { margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--warning); background: var(--warnbg); font-size: 14px; }
@@ -699,13 +700,19 @@ function checkItems(detail) {
   if (!groups.some(g => g.items.length)) return null;
   return { intro: intro.join(" "), groups };
 }
+// a check item with its "OK" in green (Russ, 2026-11-29: "Change OK green for these")
+function okify(text) {
+  const out = document.createDocumentFragment();
+  String(text).split(/\b(OK)\b/).forEach((p, i) => { if (p) out.append(i % 2 ? el("span", { class: "okword" }, p) : p); });
+  return out;
+}
 function stepBody(run, s) {
   const box = s.key === "analysis" && !run.is_test ? liveSummaryBox(run) : null;
   const dup = box && s.status === "ok" && /^Minister: .*Hymns: \d+\.$/.test(s.detail || "");
   const ck = s.key === "check" ? checkItems(s.detail) : null;
   const detail = ck
     ? el("div", { class: "detail" }, linkify(ck.intro), ...ck.groups.flatMap(g => [g.label ? el("div", { class: "checkgroup" }, g.label) : null,
-        el("ul", { class: "checklist" }, ...g.items.map(it => el("li", it.cls ? { class: it.cls } : {}, linkify(it.text))))]))
+        el("ul", { class: "checklist" }, ...g.items.map(it => el("li", it.cls ? { class: it.cls } : {}, okify(it.text))))]))
     : s.detail && !dup ? el("div", { class: "detail" }, linkify(s.detail)) : null;
   return [detail, boxOnTop(run) ? null : box];
 }
