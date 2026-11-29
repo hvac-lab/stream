@@ -1055,6 +1055,9 @@ function liveSummaryBox(run) {
   const RS = (run.summary?.readingSpans || []).filter(r => r && r.book);
   if (!L && !V) return null;
   if (RS.length) L = { ...(L || {}), readings: RS };
+  // the service file's second minister (a short closing word the live timeline may have cut short; 2026-11-29)
+  const sp2 = String(run.summary?.speaker2 || "").replace(/\s*\(.*$/, "").trim();
+  if (sp2 && sp2 !== "UNKNOWN") L = { ...(L || {}), speaker2: sp2 };
   const kids = liveDetails(L || {}, V, true);
   if (!kids.length) return null;
   return el("div", { class: "live livebox" }, ...kids);
@@ -1104,7 +1107,7 @@ function liveDetails(L, V, ended) {
     for (const s of L.speakers || []) {
       if (!s.name || s.name === "UNKNOWN") continue;
       const a = hms2(s.from), b = hms2(s.to) + 10;
-      if (b - a < 180) continue;                                  // under 3 minutes at a stretch
+      if (b - a < 120) continue;                                  // under 2 minutes at a stretch (was 3; Russ, 2026-11-29: Chris Westerman's 2.5-min closing word is the 2nd minister)
       if (firstRead != null && b < firstRead - 60) continue;      // done before the reading: introductions
       long.push([s.name, a]);
     }
@@ -1115,6 +1118,12 @@ function liveDetails(L, V, ended) {
     const closing = hymnT.length ? Math.max(...hymnT) : null;
     for (const [n, a] of long) if ((closing == null || a < closing - 30) && !startOf.has(n)) startOf.set(n, a);
     const keep = [...startOf.entries()].sort((x, y) => x[1] - y[1]).slice(0, 2).map(([n]) => n);
+    // after the service the file's Speaker2 counts too (its voice timeline is the finer one; 2026-11-29)
+    if (L.speaker2 && !keep.includes(L.speaker2) && keep.length < 2) {
+      keep.push(L.speaker2);
+      if (!mins.some(m => m.name === L.speaker2)) mins.push({ name: L.speaker2, sec: 120 });
+      if (!startOf.has(L.speaker2)) startOf.set(L.speaker2, Infinity);
+    }
     for (let i = mins.length - 1; i >= 0; i--) if (!keep.includes(mins[i].name)) mins.splice(i, 1);
     mins.sort((x, y) => startOf.get(x.name) - startOf.get(y.name));
   }
