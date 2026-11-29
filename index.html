@@ -102,8 +102,8 @@
   .badge.skipped { color: var(--warning); border-color: var(--warning); }
   .badge.small { font-size: 12px; padding: 2px 9px; }
   ol.steps { list-style: none; margin: 14px 0 0; padding: 0; }
-  ol.steps li { display: grid; grid-template-columns: 34px 1fr; gap: 0 12px; padding: 10px 0; border-top: 1px solid var(--grid); }
-  ol.steps li:first-child { border-top: none; }
+  ol.steps > li { display: grid; grid-template-columns: 34px 1fr; gap: 0 12px; padding: 10px 0; border-top: 1px solid var(--grid); }
+  ol.steps > li:first-child { border-top: none; }
   .num { width: 30px; height: 30px; border-radius: 50%; display:flex; align-items:center; justify-content:center; font-weight: 700; font-size: 14px;
          border: 2px solid var(--wait); color: var(--wait); background: var(--surface); font-variant-numeric: tabular-nums; }
   li.ok .num { background: var(--good); border-color: var(--good); color: #fff; }
@@ -122,6 +122,12 @@
   li.failed .detail::before { content: "Why: "; font-weight: 650; color: var(--critical); }
   li.warning .detail { border-left: 3px solid var(--warning); padding-left: 9px; }
   li.pending .detail, li.skipped .detail { color: var(--muted); }
+  /* step 5: the health check's items one per line instead of a paragraph (Russ, 2026-11-29) */
+  .detail ul.checklist { margin: 3px 0 0; padding-left: 20px; list-style: disc; }
+  .detail ul.checklist li { margin: 1px 0; }
+  .detail ul.checklist li.bad { color: var(--critical); font-weight: 600; }
+  .detail ul.checklist li.warn { color: var(--ink); font-weight: 600; }
+  .detail .checkgroup { margin-top: 4px; font-weight: 650; }
   a { color: var(--s1); }
   .banner { margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--warning); background: var(--warnbg); font-size: 14px; }
   .banner.info { border-color: var(--s1); background: var(--band); }
@@ -162,7 +168,7 @@
   .live .livefoot { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px 18px; flex-wrap: wrap; margin-top: 10px; font-size: 15px; }
   .live .readings strong { font-weight: 650; }
   .live table.counts { width: auto; margin-left: auto; border: 1px solid var(--border); border-radius: 8px; border-collapse: separate; border-spacing: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
-  .live table.counts th, .live table.counts td { padding: 3px 12px; text-align: right; }
+  .live table.counts th, .live table.counts td { padding: 3px 12px; text-align: center; }   /* numbers centered under Current / Max (Russ, 2026-11-29) */
   .live table.counts th { text-transform: none; letter-spacing: 0; font-size: 14px; background: none; }
   .live table.counts thead th { color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
   .live table.counts tbody th { text-align: left; font-weight: 600; color: var(--ink-2); }
@@ -653,10 +659,55 @@ async function rpc(fn, args) {
 // above step 1, on the Now tab and in History (Russ, 2026-11-19).
 const boxOnTop = (run) => !run.is_test && ["ok", "warning"].includes(stepOf(run, "report").status);
 const topBox = (run) => boxOnTop(run) ? liveSummaryBox(run) : null;
+// step 5 (the health check) as a list, one item per line (Russ, 2026-11-29: "instead of a paragraph, list each item
+// and the value"). Test-Stream writes "Checked at 10:03 AM. streaming 00:05:39, dropped 0/10183 frames (0%), ...,
+// AC Central lists Morris North: audio live, video live, public player OK (moving picture, brightness 122.5, ...)."
+// with "Problems: a; b." / "Also: w; x." / "Working, with warnings: w." sentences. Commas inside ( ) do not split, and
+// a piece only starts a new item when it looks like one ("video live" stays with AC Central's item).
+const splitTop = (s, sep) => {   // split on sep outside parentheses
+  const out = []; let depth = 0, cur = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "(") depth++; else if (c === ")") depth = Math.max(0, depth - 1);
+    if (depth === 0 && s.startsWith(sep, i)) { out.push(cur); cur = ""; i += sep.length - 1; } else cur += c;
+  }
+  out.push(cur);
+  return out;
+};
+const ITEM_START = /^(streaming|dropped|\d+ dropped|recording|mic |video OK|camera|radio (audio|sound)|public player|launched|high dropped|switched|[A-Z])/;
+function checkItems(detail) {
+  const m = /^(.*?Checked at \d{1,2}:\d{2} [AP]M)[.:]\s*(.*)$/s.exec(detail || "");
+  if (!m) return null;
+  const intro = [m[1] + "."], groups = [];
+  const items = (text, cls) => {
+    const out = [];
+    for (const p of splitTop(text, ", ")) {
+      const t = p.trim();
+      if (!t) continue;
+      if (out.length && !ITEM_START.test(t)) out[out.length - 1] += ", " + t; else out.push(t);
+    }
+    return out.map(t => ({ text: t.replace(/\.$/, ""), cls }));
+  };
+  for (const sent of splitTop(m[2], ". ").map(x => x.trim()).filter(Boolean)) {
+    let g;
+    if ((g = /^(Problems|Also|Working, with warnings):\s*(.*)$/s.exec(sent))) {
+      const cls = g[1] === "Problems" ? "bad" : "warn";
+      groups.push({ label: g[1] === "Also" ? "Also:" : g[1] === "Problems" ? "Problems:" : "Warnings:", items: splitTop(g[2], "; ").map(x => ({ text: x.trim().replace(/\.$/, ""), cls })).filter(x => x.text) });
+    } else if (/^(Replayed|Changed by today's rules|Settled|Set to)/.test(sent)) intro.push(sent.replace(/\.?$/, "."));
+    else { const it = items(sent, ""); if (it.length >= 2) groups.push({ items: it }); else intro.push(sent.replace(/\.?$/, ".")); }
+  }
+  if (!groups.some(g => g.items.length)) return null;
+  return { intro: intro.join(" "), groups };
+}
 function stepBody(run, s) {
   const box = s.key === "analysis" && !run.is_test ? liveSummaryBox(run) : null;
   const dup = box && s.status === "ok" && /^Minister: .*Hymns: \d+\.$/.test(s.detail || "");
-  return [s.detail && !dup ? el("div", { class: "detail" }, linkify(s.detail)) : null, boxOnTop(run) ? null : box];
+  const ck = s.key === "check" ? checkItems(s.detail) : null;
+  const detail = ck
+    ? el("div", { class: "detail" }, linkify(ck.intro), ...ck.groups.flatMap(g => [g.label ? el("div", { class: "checkgroup" }, g.label) : null,
+        el("ul", { class: "checklist" }, ...g.items.map(it => el("li", it.cls ? { class: it.cls } : {}, linkify(it.text))))]))
+    : s.detail && !dup ? el("div", { class: "detail" }, linkify(s.detail)) : null;
+  return [detail, boxOnTop(run) ? null : box];
 }
 function stepList(run) {
   const ol = el("ol", { class: "steps" });
@@ -3173,7 +3224,7 @@ async function demoLoad() {
     S("video", "Video streaming from OBS to AC Central", "ok", "OBS is streaming to AC Central (Vimeo) since 9:57 AM.", d),
     S("record", "Recording in OBS", "ok", "OBS is recording since 9:57 AM.", d),
     S("audio", "Audio streaming with Rocket Broadcaster", "ok", "Rocket Broadcaster is streaming the audio since 10:00 AM.", d),
-    S("check", "Video and sound checked on AC Central", "ok", "Checked at 10:03 AM. AC Central lists Morris North: audio live, video live, public player OK.", d),
+    S("check", "Video and sound checked on AC Central", "ok", "Checked at 10:03 AM. streaming 00:05:39.433, dropped 0/10183 frames (0%), recording 00:05:47.799, mic OK peak -36.1 dB, video OK brightness 126.9, AC Central lists Morris North: audio live, video live, radio audio OK mean -47.8 dB, public player OK (moving picture, brightness 122.5, motion 1.21), Vimeo sign-in OK (signed in to Vimeo with the Google account).", d),
     S("stop", "Stream stopped", "ok", "Stopped at 11:40 AM by the schedule after 103 min.", d),
     S("analysis", "Speaker, readings and hymns found", "ok", "Minister: Damon Knobloch. Readings: Judges 20:3-31; Mark 9:2-48. Hymns: 3.", d),
     S("trim", "Recording trimmed", "ok", "Kept 10:01 AM to 11:14 AM.", d),
