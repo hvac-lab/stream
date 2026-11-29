@@ -153,7 +153,7 @@
   #liveVideo { position: absolute; z-index: 5; border-radius: 8px; overflow: hidden; background: #000; }
   #liveVideo iframe { width: 100%; height: 100%; border: 0; display: block; }
   /* our own sound button, top right of the player, so the sound can be turned OFF again too (Russ, 2026-11-26: "there is
-     an option to unmute, but not a button to mute again"); Vimeo's own controls stay */
+     an option to unmute, but not a button to mute again"); Vimeo's own controls are off since 2026-11-29 (controls=0) */
   #liveVideo .lvsound { position: absolute; right: 8px; top: 8px; padding: 2px 10px; font-size: 15px; line-height: 1.4;
     background: rgba(0,0,0,.6); color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; cursor: pointer; }
   .live .livehead { text-align: right; line-height: 1.35; }
@@ -454,12 +454,16 @@ const screen = (...kids) => { const y = renderY && performance.now() - renderY.t
 // and resize. Gone for a minute (other tab, browser tab hidden, service over): the player is removed.
 // Tested live on 2026-11-22 PM (12:28-12:36): with dnt=1 neither two background-mode nor two normal players raised
 // Vimeo's viewers.current (stayed 1), so the page's players are not counted as people watching (only "plays" grew).
-// The normal player is used: muted by itself, with Vimeo's own volume button AND our Mute / Unmute button at the top
-// right (since 2026-11-26, Russ: no way to mute again on a phone). &bg=1 = background mode (no Vimeo controls).
+// The normal player is used with controls=0: muted by itself, our Mute / Unmute button at the top right is the ONLY
+// control (since 2026-11-26, Russ: no way to mute again on a phone; 2026-11-29: Vimeo's own "Unmute broadcast" pill
+// removed too). &bg=1 = background mode.
 const LIVE_VIDEO_BG = params.get("bg") === "1";
 const LV = { box: null, frame: null, key: null, goneAt: null, muted: true, player: null };
 function liveVideoSrc(u) {
-  return u + (u.includes("?") ? "&" : "?") + (LIVE_VIDEO_BG ? "background=1&" : "") + "autoplay=1&muted=1&dnt=1";
+  // controls=0 since 2026-11-29 (Russ: Vimeo's own "Unmute broadcast" pill still showed; "expected just the mute/unmute
+  // on the top corner"): no Vimeo play bar, LIVE badge or unmute pill; our button is the only control, and it still
+  // works through the postMessage API in this mode (tested on the live Nov 29 AM player).
+  return u + (u.includes("?") ? "&" : "?") + (LIVE_VIDEO_BG ? "background=1&" : "") + "autoplay=1&muted=1&controls=0&dnt=1";
 }
 function liveVideoDrop() {
   if (LV.box) LV.box.remove();
