@@ -1164,7 +1164,10 @@ function liveDetails(L, V, ended) {
       ...reads.filter(x => x.who === m.name).map(x => el("div", { class: "minread" }, x.text))))));
   // the closing prayer and who prayed it (live.py "prayer"; Russ, 2026-11-26), once it has started
   if (L.prayer && L.prayer.from) left.push(el("div", { class: "sub", style: "margin-top:6px" }, el("span", { class: "lbl" }, "Closing prayer: "),
-    L.prayer.known && L.prayer.name ? el("strong", {}, L.prayer.name) : el("span", { class: "off" }, "a voice not on file"), ` (${L.prayer.from.slice(0, 5)})`));
+    L.prayer.known && L.prayer.name ? el("strong", {}, L.prayer.name) : el("span", { class: "off" }, "a voice not on file"),
+    // how long, like the ministers' "- 10 min" (Russ, 2026-12-06: "put the duration, not the time it happened");
+    // still praying (no end yet): when it began
+    L.prayer.to ? ` - ${Math.max(1, Math.round((hms(L.prayer.to) - hms(L.prayer.from) + 10) / 60))} min` : ` (since ${L.prayer.from.slice(0, 5)})`));
   // readings no minister is matched to: below the ministers
   const rd = reads.filter(x => !x.who || !mins.some(m => m.name === x.who)).map(x => x.text);
   if (rd.length) left.push(el("div", { class: "readings" }, rd.join(" · ")));
