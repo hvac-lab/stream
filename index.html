@@ -720,7 +720,8 @@ function stepBody(run, s) {
 // how long steps 7-10 take (Russ, 2026-12-06: "keep track on how long #7,8,9,10 take. Then for each as each is happing
 // list the duration mm:ss (avg:7) don't list the seconds in the average number"). A step's time = from its "started"
 // (Set-MnStep, since 2026-12-06) or else from the step before it finished, to its own "at". The average is over the
-// real (not test) runs on hand, times from 0 to 2 hours (hand fixes made later are left out).
+// real (not test) runs on hand, times from 0 to 2 hours and not far above the middle value (hand fixes made later
+// are left out).
 const TIMED_STEPS = { analysis: "stop", trim: "analysis", vimeo: "trim", accentral: "vimeo" };
 function stepMinutes(run, key) {
   const s = stepOf(run, key), p = stepOf(run, TIMED_STEPS[key]);
@@ -731,7 +732,10 @@ function stepMinutes(run, key) {
   return m >= 0 && m <= 120 ? m : null;
 }
 function stepAverage(key) {
-  const ms = (state.runs || []).filter(r => !r.is_test).map(r => stepMinutes(r, key)).filter(m => m != null);
+  let ms = (state.runs || []).filter(r => !r.is_test).map(r => stepMinutes(r, key)).filter(m => m != null);
+  // odd ones out (a step finished by hand days later): more than 3x the middle value, and 10 min over it
+  const mid = [...ms].sort((a, b) => a - b)[Math.floor(ms.length / 2)];
+  ms = ms.filter(m => m <= Math.max(3 * mid, mid + 10));
   return ms.length ? Math.round(ms.reduce((a, b) => a + b, 0) / ms.length) : null;
 }
 const mmss = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
