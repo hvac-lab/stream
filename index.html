@@ -1063,7 +1063,7 @@ function liveSummaryBox(run) {
   const sp2 = String(run.summary?.speaker2 || "").replace(/\s*\(.*$/, "").trim();
   if (sp2 && sp2 !== "UNKNOWN") L = { ...(L || {}), speaker2: sp2 };
   const kids = liveDetails(L || {}, V, true);
-  if (gr) kids.push(el("div", { class: "sub lbl", style: "margin-top:8px" }, `Greetings (${gr.length}):`),
+  if (gr) kids.push(el("div", { class: "sub lbl", style: "margin-top:8px" }, el("strong", {}, "Greetings"), ` (${gr.length}):`),   // "bold the word Greetings" (Russ, 2026-12-06)
     el("div", { class: "hymnlist greetlist" }, ...gr.map(g => el("div", {}, g.church ? greetName(g) : (g.heard || "")))));
   if (!kids.length) return null;
   return el("div", { class: "live livebox" }, ...kids);
