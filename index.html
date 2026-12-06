@@ -2115,11 +2115,10 @@ function commHtml(row) {
     `<p style="text-align:center; margin:6px 0 14px; font-size:20px"><b>${longDate}</b></p>` +
     `<p style="margin:0"><b>${esc(T.opening || "Greetings in the name of Jesus!")}</b></p>` +
     H("Scripture Readings:") + (rd.length ? ul(rd) : ul([blank])) +
-    // both from the boxes on the card (prayer requests carried from the week before by the PC)
-    // plus one really hard question from the Thoughts, answered from the Bible only, with just the verse to look up
-    // (Russ, 2026-11-22; Update-Thoughts.ps1 puts it in combined.quiz)
-    H("Food for Thought:") + ul([...((Array.isArray(row.food) && row.food.length) ? row.food.map(p => linkNames(linkify(p), T.links)) : [blank]),
-      ...(both.quiz && both.quiz.q ? [`<b>Question:</b> ${esc(both.quiz.q)}<br><b>Answer:</b> ${esc(both.quiz.ref)}`] : [])]) +
+    // both from the boxes on the card (prayer requests carried from the week before by the PC). The Thoughts question
+    // that followed the verse (combined.quiz, 2026-11-22) is no longer shown (Russ, 2026-12-06: "Food for thought,
+    // remove the question section. Leave the first part")
+    H("Food for Thought:") + ul((Array.isArray(row.food) && row.food.length) ? row.food.map(p => linkNames(linkify(p), T.links)) : [blank]) +
     H("Prayer Requests:") + ul((Array.isArray(row.prayers) && row.prayers.length) ? row.prayers.map(p => linkNames(esc(p), T.links)) : [blank]) +
     H("New Notes:") + ul(notes.length ? notes : [blank]) +
     comingUp + calImg +
