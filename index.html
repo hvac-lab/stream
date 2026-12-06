@@ -636,6 +636,7 @@ async function load() {
   state.live = m.live || null;     // live speaker / hymn (Watch-Live.ps1 + analyze\live.py, 2026-11-15)
   state.comm = m.communication || null;   // standing parts of the weekly email (config\communication.json, 2026-11-22)
   state.cal = m.calendar || null;         // the church Google Calendar, read hourly by the PC (Update-Calendar.ps1)
+  state.emailDocs = m.emaildocs || null;  // the weekly email's Google Doc per Sunday (Update-EmailDoc.ps1, 2026-12-06)
   state.churchMap = m.churches || null;  // church locations for the Greetings map (Update-ChurchMap.ps1, 2026-11-22)
   state.watching = m.viewers || null;   // watching / listening now (stream_meta 'viewers'; state.viewers is the Viewers tab) (Watch-Viewers.ps1 + publish\live-viewers.js, 2026-11-18)
 }
@@ -2175,6 +2176,11 @@ function fillCalPics(html, pic) {
   });
   return d.innerHTML;
 }
+// "Morris North Communication 12.6.26"
+function commSubject(T, key) {
+  const d = parseYmd(key);
+  return String((T && T.subject) || "Morris North Communication {date}").replace("{date}", `${d.getMonth() + 1}.${d.getDate()}.${String(d.getFullYear()).slice(2)}`);
+}
 function commEmail(row) {
   const key = row.service_date;
   state.commOpen = state.commOpen || new Set();
@@ -2183,7 +2189,7 @@ function commEmail(row) {
   const editing = state.commEdit.has(key);
   const d = parseYmd(key);
   const T = state.comm || (demo ? DEMO_COMM : {});
-  const subject = String(T.subject || "Morris North Communication {date}").replace("{date}", `${d.getMonth() + 1}.${d.getDate()}.${String(d.getFullYear()).slice(2)}`);
+  const subject = commSubject(T, key);
   const calPic = calendarPicture(T, d);
   // edits made with the old Edit (kept in this browser only, before 2026-11-29) become an unsaved draft once
   if (!(key in state.mailDraft) && !row.email_html) { const old = store.get("mail." + key, null); if (old) { state.mailDraft[key] = old; store.set("mail." + key, null); } }
@@ -2277,11 +2283,23 @@ function commEmail(row) {
     msg.textContent = ok ? "Email copied. In Gmail click in the message body and press Ctrl+V, then add the recipients."
                          : "Gmail opened; use Copy email, then paste into the message body.";
   } }, "Open Gmail (mnorthacc)");
+  // the same email as a Google Doc in mnorthacc's Drive (Russ, 2026-12-06: "When the announcements are created, create
+  // it in the Google docs also. Add buttons called View Google Doc & Copy Google Doc Link"): made and kept up to date by
+  // the church PC (scripts\Update-EmailDoc.ps1), its link in stream_meta 'emaildocs'; a saved email shows there a few
+  // minutes after Save
+  const gdoc = ((state.emailDocs || {})[key] || {}).url || "";
+  const noDoc = "The church PC makes the Google Doc after the Sunday service; it is not there yet.";
+  const viewDoc = gdoc ? el("a", { class: "small", href: gdoc + (gdoc.includes("?") ? "&" : "?") + "authuser=mnorthacc@gmail.com", target: "_blank", rel: "noopener" }, "View Google Doc")
+    : el("button", { class: "small", disabled: "", title: noDoc }, "View Google Doc");
+  const copyDoc = el("button", { class: "small", disabled: gdoc ? null : "", title: gdoc ? "" : noDoc, onclick: async () => {
+    try { await navigator.clipboard.writeText(gdoc); msg.textContent = "Google Doc link copied."; }
+    catch { prompt("Copy the Google Doc link:", gdoc); }
+  } }, "Copy Google Doc Link");
   const det = el("details", { class: "annmail", open: state.commOpen.has(key) ? "" : null },
     el("summary", {}, "Email: ", el("b", {}, subject)),
     // no Food for Thought / Prayer Requests boxes here any more (Russ, 2026-11-22: "Remove the edit for these"); they
     // are filled in with Edit in the email itself. sectionBox() stays for the saved / carried lists (row.food, row.prayers).
-    el("div", { class: "mailbar" }, draftBtn, copy, edit, save, reset, gmail, copyCal, openDrafts, msg),
+    el("div", { class: "mailbar" }, draftBtn, copy, edit, save, reset, gmail, copyCal, openDrafts, viewDoc, copyDoc, msg),
     prev);
   det.addEventListener("toggle", () => { if (det.open) state.commOpen.add(key); else state.commOpen.delete(key); });
   return det;
@@ -3509,6 +3527,18 @@ function demoRpc(fn, a) {
 
 // ------------------------------------------------------------------ start
 async function boot() {
+  // the church PC draws the weekly email here for its Google Doc (Russ, 2026-12-06: "When the announcements are created,
+  // create it in the Google docs also"): publish\render-email.js opens this page from the disk with ?render=email and
+  // hands over the Sunday's data (window.__MN_RENDER, read with the service key); no sign-in, nothing loaded
+  if (params.get("render") === "email" && window.__MN_RENDER) {
+    const R = window.__MN_RENDER;
+    state.comm = R.comm || null; state.cal = R.cal || null; state.runs = R.runs || [];
+    const row = R.row, T = state.comm || {};
+    const pic = calendarPicture(T, parseYmd(row.service_date));
+    const html = row.email_html ? fillCalPics(row.email_html, pic) : commHtml(row);
+    window.__MN_EMAIL = { subject: commSubject(T, row.service_date), html };
+    return;
+  }
   if (demo) { state.user = { email: "russ.koehl@morrisnorth.org" }; state.admin = params.get("admin") !== "0"; /* &admin=0: see the page as a non-admin */
     state.thoughts = params.get("thoughts") !== "0";   /* &thoughts=0 / &general=0 / &ann=0: that box not checked */
     state.general = params.get("general") !== "0"; state.annOk = params.get("ann") !== "0"; $("#who").textContent = "demo"; await refresh(); return; }
