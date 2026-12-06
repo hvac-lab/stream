@@ -966,6 +966,7 @@ function renderTabs() {
     if (hidden(k)) continue;
     nav.append(el("button", { class: state.tab === k ? "on" : "", onclick: async () => { const stuck = tabsStuck(); state.tab = k; store.set("tab", k); state.asking = null; state.crEdit = null; render(); tabScroll(stuck);
         if (DATA_TABS.includes(k) && !state.sermons) { try { await loadStats(); render(); } catch (e) { screen(el("section", { class: "card" }, "Could not load: " + (e.message || e))); } }
+        if (["history", "now"].includes(k) && !state.ann) { try { await loadAnn(); render(); } catch {} }
         if ((k === "announcements" || k === "greetings") && !state.ann) { try { await loadAnn(); render(); } catch (e) { screen(el("section", { class: "card" }, "Could not load: " + (e.message || e))); } } } },
       label, k === "tests" && testLive ? el("span", { class: "live", title: "a test is running" }) : null));
   }
@@ -1053,14 +1054,29 @@ function liveSummaryBox(run) {
   // readings: the after-service analysis (what went to AC Central, with start times) when the run has it, else what
   // the live listener found (Russ, 2026-11-19: books, chapters and verses under the ministers in this box)
   const RS = (run.summary?.readingSpans || []).filter(r => r && r.book);
-  if (!L && !V) return null;
+  // the greetings from other churches read at this service (Russ, 2026-12-06: "add a list of greetings in a column
+  // under the hymns"), from the Greetings tab's data (stream_announcements: am / pm per Sunday)
+  const gr = runGreetings(run);
+  if (!L && !V && !gr) return null;
   if (RS.length) L = { ...(L || {}), readings: RS };
   // the service file's second minister (a short closing word the live timeline may have cut short; 2026-11-29)
   const sp2 = String(run.summary?.speaker2 || "").replace(/\s*\(.*$/, "").trim();
   if (sp2 && sp2 !== "UNKNOWN") L = { ...(L || {}), speaker2: sp2 };
   const kids = liveDetails(L || {}, V, true);
+  if (gr) kids.push(el("div", { class: "sub lbl", style: "margin-top:8px" }, `Greetings (${gr.length}):`),
+    el("div", { class: "hymnlist greetlist" }, ...gr.map(g => el("div", {}, g.church ? greetName(g) : (g.heard || "")))));
   if (!kids.length) return null;
   return el("div", { class: "live livebox" }, ...kids);
+}
+// greetings of one service: the Sunday's row in stream_announcements (loadAnn), its "am" or "pm" part; another service
+// (a Wednesday) takes the day's combined list. null when the row is not loaded or has none.
+function runGreetings(run) {
+  if (!state.ann || run.is_test) return null;
+  const row = state.ann.find(a => String(a.service_date).slice(0, 10) === String(run.run_date).slice(0, 10));
+  if (!row) return null;
+  const part = run.service_id === "SunAM" ? row.am : run.service_id === "SunPM" ? row.pm : row.combined;
+  const gs = ((part || {}).greetings || []).filter(g => g && (g.church || g.heard));
+  return gs.length ? gs : null;
 }
 
 // hymns (two columns), ministers (one per line, first - last heard), readings (bottom left) and the counts box
@@ -3223,7 +3239,9 @@ async function refresh() {
     const was = state.tab; renderTabs(); const moved = state.tab !== was;
     const statsTab = DATA_TABS.includes(state.tab);
     if (statsTab && (!state.sermons || Date.now() - state.statsAt > 10 * 60e3)) { await loadStats(); if (state.crEdit === null) render(); }
-    if ((state.tab === "announcements" || state.tab === "greetings") && (!state.ann || Date.now() - state.annAt > 5 * 60e3)) await loadAnn();
+    if (["announcements", "greetings"].includes(state.tab) && (!state.ann || Date.now() - state.annAt > 5 * 60e3)) await loadAnn();
+    // History / Now: the greetings in each service's box (a failure here only leaves them out)
+    if (["history", "now"].includes(state.tab) && (!state.ann || Date.now() - state.annAt > 5 * 60e3)) { try { await loadAnn(); } catch {} }
     // do not redraw under an open confirmation, a form being filled in, the admin list or the stats being looked at
     // ... nor while the weekly email is being edited (Announcements tab)
     const typing = document.activeElement && (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName) || document.activeElement.isContentEditable);
