@@ -717,6 +717,32 @@ function stepBody(run, s) {
     : s.detail && !dup ? el("div", { class: "detail" }, linkify(s.detail)) : null;
   return [detail, boxOnTop(run) ? null : box];
 }
+// how long steps 7-10 take (Russ, 2026-12-06: "keep track on how long #7,8,9,10 take. Then for each as each is happing
+// list the duration mm:ss (avg:7) don't list the seconds in the average number"). A step's time = from its "started"
+// (Set-MnStep, since 2026-12-06) or else from the step before it finished, to its own "at". The average is over the
+// real (not test) runs on hand, times from 0 to 2 hours (hand fixes made later are left out).
+const TIMED_STEPS = { analysis: "stop", trim: "analysis", vimeo: "trim", accentral: "vimeo" };
+function stepMinutes(run, key) {
+  const s = stepOf(run, key), p = stepOf(run, TIMED_STEPS[key]);
+  if (!["ok", "warning"].includes(s.status) || !s.at) return null;
+  const from = s.started || p.at;
+  if (!from) return null;
+  const m = (new Date(s.at) - new Date(from)) / 60e3;
+  return m >= 0 && m <= 120 ? m : null;
+}
+function stepAverage(key) {
+  const ms = (state.runs || []).filter(r => !r.is_test).map(r => stepMinutes(r, key)).filter(m => m != null);
+  return ms.length ? Math.round(ms.reduce((a, b) => a + b, 0) / ms.length) : null;
+}
+const mmss = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
+function stepTimer(run, s) {
+  if (!(s.key in TIMED_STEPS) || s.status !== "running") return null;
+  const from = s.started || s.at;
+  if (!from) return null;
+  const avg = stepAverage(s.key);
+  return el("span", {}, " · ", el("span", { class: "steptimer", "data-since": from }, mmss(Date.now() - new Date(from))), avg != null ? ` (avg: ${avg})` : "");
+}
+setInterval(() => { for (const t of document.querySelectorAll(".steptimer")) t.textContent = mmss(Date.now() - new Date(t.dataset.since)); }, 1000);
 function stepList(run) {
   const ol = el("ol", { class: "steps" });
   (run.steps || []).forEach((s, i) => {
@@ -725,7 +751,7 @@ function stepList(run) {
       el("div", { class: "num", "aria-hidden": "true" }, s.status === "ok" ? "✓" : s.status === "failed" ? "✕" : s.status === "warning" ? "!" : String(i + 1)),
       el("div", {},
         el("div", { class: "stepline" }, el("b", {}, `${i + 1}. ${s.label}`),
-          el("span", { class: "stat" }, (STATUS_WORD[s.status] || s.status) + (at && s.status !== "pending" ? ` · ${fmtTime(at)}` : ""))),
+          el("span", { class: "stat" }, (STATUS_WORD[s.status] || s.status) + (at && s.status !== "pending" && !stepTimer(run, s) ? ` · ${fmtTime(at)}` : ""), stepTimer(run, s))),
         ...stepBody(run, s))));
   });
   return ol;
