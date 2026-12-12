@@ -1849,7 +1849,10 @@ function renderAnnouncements() {
     const win = [am && am.found ? `AM ${am.window}` : null, pm && pm.found ? `PM ${pm.window}` : null].filter(Boolean).join(" · ");
     // announcements first, then the greetings (Russ, 2026-11-22: "the Announcements go on top")
     kids.push(el("section", { class: "card ann" },
-      el("div", { class: "annhead" }, el("h3", {}, fmtDate(parseYmd(row.service_date)))),
+      // Monday's preliminary list (Russ, 2026-12-12: "create the accountments with what you know for the next Sunday ...
+      // it just appears on the accoucenemnt tab as a pre"): marked until the Sunday services replace it
+      el("div", { class: "annhead" }, el("h3", {}, fmtDate(parseYmd(row.service_date))),
+        both.prelim ? el("span", { class: "pill warn", title: "Made early in the week from last Sunday's announcements, the church calendar and the office's emails. The final list is made from what is read over the pulpit on Sunday." }, el("span", { class: "dot" }), "Preliminary · final after Sunday's services") : null),
       missing,
       el("h4", {}, `Announcements · ${anns.length}`),
       anns.length ? el("ul", { class: "annlist" }, ...anns.map(a => {
