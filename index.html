@@ -50,6 +50,9 @@
   nav.tabs::-webkit-scrollbar { display: none; }   /* ten tabs for admins: a narrow window swipes the tab row, never the page */
   nav.tabs button { border: 1px solid transparent; border-bottom: none; background: none; border-radius: 10px 10px 0 0; padding: 8px 16px; font-size: 15px; color: var(--ink-2); }
   nav.tabs button.on { background: var(--page); border-color: var(--border); color: var(--ink); font-weight: 650; margin-bottom: -1px; }
+  .spin { display:inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -2px; border-radius: 50%; box-sizing: border-box;
+    border: 3px solid rgba(22,163,74,.22); border-top-color: #16a34a; border-right-color: #16a34a; animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   nav.tabs button .livedot { display:inline-block; width: 9px; height: 9px; border-radius: 50%; background: #e02424; margin-right: 6px; vertical-align: middle; }
   nav.tabs button .live { display:inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--s1); margin-left: 6px; vertical-align: middle; animation: blink 1.2s ease-in-out infinite; }
   @keyframes blink { 50% { opacity: .25; } }
@@ -758,7 +761,8 @@ function stepList(run) {
       el("div", { class: "num", "aria-hidden": "true" }, s.status === "ok" ? "✓" : s.status === "failed" ? "✕" : s.status === "warning" ? "!" : String(i + 1)),
       el("div", {},
         el("div", { class: "stepline" }, el("b", {}, `${i + 1}. ${s.label}`),
-          el("span", { class: "stat" }, (STATUS_WORD[s.status] || s.status) + (at && s.status !== "pending" && !stepTimer(run, s) ? ` · ${fmtTime(at)}` : ""), stepTimer(run, s))),
+          // a spinning green ring before "In progress" (Russ, 2026-12-13)
+          el("span", { class: "stat" }, s.status === "running" ? el("span", { class: "spin", "aria-hidden": "true" }) : null, (STATUS_WORD[s.status] || s.status) + (at && s.status !== "pending" && !stepTimer(run, s) ? ` · ${fmtTime(at)}` : ""), stepTimer(run, s))),
         ...stepBody(run, s))));
   });
   return ol;
