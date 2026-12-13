@@ -50,6 +50,7 @@
   nav.tabs::-webkit-scrollbar { display: none; }   /* ten tabs for admins: a narrow window swipes the tab row, never the page */
   nav.tabs button { border: 1px solid transparent; border-bottom: none; background: none; border-radius: 10px 10px 0 0; padding: 8px 16px; font-size: 15px; color: var(--ink-2); }
   nav.tabs button.on { background: var(--page); border-color: var(--border); color: var(--ink); font-weight: 650; margin-bottom: -1px; }
+  nav.tabs button .livedot { display:inline-block; width: 9px; height: 9px; border-radius: 50%; background: #e02424; margin-right: 6px; vertical-align: middle; }
   nav.tabs button .live { display:inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--s1); margin-left: 6px; vertical-align: middle; animation: blink 1.2s ease-in-out infinite; }
   @keyframes blink { 50% { opacity: .25; } }
   button, input[type=text], input[type=time], select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; }
@@ -637,6 +638,7 @@ async function load() {
   state.comm = m.communication || null;   // standing parts of the weekly email (config\communication.json, 2026-11-22)
   state.cal = m.calendar || null;         // the church Google Calendar, read hourly by the PC (Update-Calendar.ps1)
   state.emailDocs = m.emaildocs || null;  // the weekly email's Google Doc per Sunday (Update-EmailDoc.ps1, 2026-12-06)
+  state.prayerList = m.prayers || null;   // who prayed the closing prayer, per service (Learn-PrayerVoices.ps1, 2026-12-13)
   state.churchMap = m.churches || null;  // church locations for the Greetings map (Update-ChurchMap.ps1, 2026-11-22)
   state.watching = m.viewers || null;   // watching / listening now (stream_meta 'viewers'; state.viewers is the Viewers tab) (Watch-Viewers.ps1 + publish\live-viewers.js, 2026-11-18)
 }
@@ -993,12 +995,16 @@ function renderTabs() {
     || (k === "announcements" && !state.annOk) || (GENERAL_TABS.includes(k) && !state.general);
   if (!TABS.some(([k]) => k === state.tab) || hidden(state.tab)) state.tab = (TABS.find(([k]) => !hidden(k)) || [""])[0];
   const testLive = state.tests.some(r => overall(r).cls === "running") || state.requests.some(q => q.status === "pending" || q.status === "running");
+  const liveNow = !!(state.live && state.live.active && !state.live.test);
   for (const [k, label] of TABS) {
     if (hidden(k)) continue;
     nav.append(el("button", { class: state.tab === k ? "on" : "", onclick: async () => { const stuck = tabsStuck(); state.tab = k; store.set("tab", k); state.asking = null; state.crEdit = null; render(); tabScroll(stuck);
         if (DATA_TABS.includes(k) && !state.sermons) { try { await loadStats(); render(); } catch (e) { screen(el("section", { class: "card" }, "Could not load: " + (e.message || e))); } }
         if (["history", "now"].includes(k) && !state.ann) { try { await loadAnn(); render(); } catch {} }
         if ((k === "announcements" || k === "greetings") && !state.ann) { try { await loadAnn(); render(); } catch (e) { screen(el("section", { class: "card" }, "Could not load: " + (e.message || e))); } } } },
+      // a red dot left of "Now" while the service is live in church (Russ, 2026-12-13: "Add a red dot to the left of the
+      // word Now ... when Live in Church. When not live, no dots")
+      k === "now" && liveNow ? el("span", { class: "livedot", title: "Live in church now" }) : null,
       label, k === "tests" && testLive ? el("span", { class: "live", title: "a test is running" }) : null));
   }
 }
@@ -3195,8 +3201,72 @@ async function loadUsers() {
 function renderAdmin() {
   const box = el("section", { class: "card", id: "adminList" });
   if (state.users) drawAdmin(box, state.users, state.adminNote); else box.append(el("h2", {}, "Who may sign in"), "Loading…");
-  screen(box);
+  // at the very bottom: who prayed the closing prayer (Russ, 2026-12-13)
+  const pbox = el("section", { class: "card", id: "prayerList" });
+  drawPrayers(pbox);
+  screen(box, pbox);
   refreshAdmin(state.adminNote);
+  loadPrayerNames().then(() => { const b = $("#prayerList"); if (b) drawPrayers(b); });
+}
+// Who prayed the closing prayer, service by service (Russ, 2026-12-13: "under Admin at the very bottom, when someone
+// prays, I want to be able to fill in the name, then I need Claude to learn the voice so I don't have to manually add
+// it again. So, list each service and the prayer person, if unknown, leave it editable to fill in"). The list comes
+// from the church PC (stream_meta 'prayers': the 2026 prayer clips + the live listener, analyze\prayer_voices.py); a
+// name filled in here goes to stream_prayer_names (stream_set_prayer_name, supabase\stream_status_16.sql), the PC learns
+// the voice within a minute (Learn-PrayerVoices.ps1), and from then on the live card names that voice by itself.
+async function loadPrayerNames() {
+  if (demo || !state.sb) return;
+  const { data, error } = await state.sb.from("stream_prayer_names").select("*");
+  state.prayerNamesMissing = !!error;
+  if (!error) state.prayerNames = new Map((data || []).map(r => [r.service_key, r]));
+}
+function drawPrayers(box) {
+  const P = state.prayerList || {};
+  const rows = (P.rows || []).filter(r => r.found);
+  const named = state.prayerNames || new Map();
+  const svcName = (s) => ({ SunAM: "Sunday AM", SunPM: "Sunday PM", WedPM: "Wednesday" }[s] || s);
+  const len = (s) => s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
+  const nameOf = (r) => (named.get(r.key) || {}).name || r.name || "";
+  const save = async (r, value, msg) => {
+    if (state.prayerNamesMissing) { msg.textContent = "Not set up yet (supabase\\stream_status_16.sql has not been run)."; return; }
+    msg.textContent = "Saving…";
+    try {
+      await rpc("stream_set_prayer_name", { p_key: r.key, p_name: value });
+      named.set(r.key, { service_key: r.key, name: value, status: "pending" }); state.prayerNames = named;
+      drawPrayers(box);
+    } catch (e) { msg.textContent = "Not saved: " + (e.message || e); }
+  };
+  const whoCell = (r) => {
+    const n = named.get(r.key), name = nameOf(r);
+    const msg = el("span", { class: "hint" });
+    const editor = (start) => {
+      const inp = el("input", { type: "text", value: start || "", placeholder: "who prayed", style: "width:170px;max-width:100%;padding:5px 8px;font-size:15px" });
+      const ok = el("button", { class: "small primary", onclick: () => inp.value.trim() && save(r, inp.value.trim(), msg) }, "Save");
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") ok.click(); });
+      return el("div", { class: "pwho" }, inp, " ", ok,
+        r.suggest ? el("button", { class: "small", title: `The voice sounds like ${r.suggest.name} (match ${r.suggest.score})`,
+          onclick: () => save(r, r.suggest.name, msg) }, `Sounds like ${r.suggest.name}`) : null, " ", msg);
+    };
+    if (!name) return editor("");
+    const cell = el("div", { class: "pwho" });
+    const change = el("button", { class: "small", title: "Change the name", onclick: () => cell.replaceChildren(editor(name)) }, "Change");
+    const st = n ? (n.status === "pending" || n.status === "learning" ? el("span", { class: "hint" }, " learning the voice…")
+      : n.status === "failed" ? el("span", { class: "bad", title: n.note || "" }, " voice not learned") : el("span", { class: "hint", title: n.note || "" }, " voice learned")) : null;
+    cell.append(...[el("strong", {}, name), st, " ", change].filter(Boolean));
+    return cell;
+  };
+  const unknown = rows.filter(r => !nameOf(r)).length;
+  box.replaceChildren(el("h2", {}, `Closing prayers · ${rows.length}`),
+    el("p", { class: "hint", style: "margin:0 0 8px" }, rows.length
+      ? `${unknown} without a name. Fill in who prayed and press Save: the church PC learns that voice within a minute, and from then on names it by itself.`
+      : demo ? "The list comes from the church PC (not in the demo)." : "The church PC has not sent the list yet."),
+    rows.length ? sortTable("prayers", [
+      { key: "date", label: "Date", val: r => r.key, nowrap: true, cell: r => fmtShortDay(parseYmd(r.date)) },
+      { key: "svc", label: "Service", val: r => r.service, cell: r => svcName(r.service) },
+      { key: "who", label: "Who prayed", val: r => (nameOf(r) || "~").toLowerCase(), cell: r => whoCell(r), tip: "Empty = a voice not on file yet" },
+      { key: "len", label: "Length", val: r => r.seconds || 0, num: true, cls: "ctr", cell: r => len(r.seconds) },
+      { key: "words", label: "First words", val: r => r.words || "", cell: r => el("span", { class: "hint" }, r.words || "") },
+    ], rows, { key: "date", dir: "desc" }, 1000) : null);
 }
 async function refreshAdmin(note) {
   state.adminNote = note || "";
