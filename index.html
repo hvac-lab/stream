@@ -1000,6 +1000,10 @@ function renderTabs() {
   if (!TABS.some(([k]) => k === state.tab) || hidden(state.tab)) state.tab = (TABS.find(([k]) => !hidden(k)) || [""])[0];
   const testLive = state.tests.some(r => overall(r).cls === "running") || state.requests.some(q => q.status === "pending" || q.status === "running");
   const liveNow = !!(state.live && state.live.active && !state.live.test);
+  // a spinning green ring left of "Now" while a step after the service is in progress (Russ, 2026-12-13: "Add a green
+  // spinning icon to the left of the Now tab during the In progress"); the red live dot comes first when both show
+  const AFTER = ["analysis", "trim", "vimeo", "accentral", "sheet", "report"];
+  const workNow = (state.runs || []).some(r => !r.is_test && (r.steps || []).some(s => s.status === "running" && AFTER.includes(s.key)));
   for (const [k, label] of TABS) {
     if (hidden(k)) continue;
     nav.append(el("button", { class: state.tab === k ? "on" : "", onclick: async () => { const stuck = tabsStuck(); state.tab = k; store.set("tab", k); state.asking = null; state.crEdit = null; render(); tabScroll(stuck);
@@ -1009,6 +1013,7 @@ function renderTabs() {
       // a red dot left of "Now" while the service is live in church (Russ, 2026-12-13: "Add a red dot to the left of the
       // word Now ... when Live in Church. When not live, no dots")
       k === "now" && liveNow ? el("span", { class: "livedot", title: "Live in church now" }) : null,
+      k === "now" && workNow ? el("span", { class: "spin", title: "The church PC is working on the service (in progress)" }) : null,
       label, k === "tests" && testLive ? el("span", { class: "live", title: "a test is running" }) : null));
   }
 }
