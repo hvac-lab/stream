@@ -595,7 +595,7 @@ function liveMeterEl() {
   return el("div", { class: "livemeter " + v.cls, id: "liveMeter", title: "Live sound level of the radio audio Rocket Broadcaster sends (from its recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut." },
     el("div", { class: "lmbar" }, el("div", { class: "lmcover", style: `height:${v.cover}%` }), el("div", { class: "lmpeak", style: `bottom:calc(${v.peak}% - 2px)` })),
     el("button", { class: "lmlab" + (LA.on ? " on" : ""), title: LA.on ? "Stop listening to the radio audio" : "Listen to the radio audio as the public hears it (live, so a little ahead of the bar and the video)", onclick: liveAudioToggle },
-      LA.on ? "Streaming audio - Mute" : "Streaming audio - Unmute"),
+      LA.on ? "Streaming audio - Playing · Mute" : "Streaming audio - Muted · Unmute"),
     el("div", { class: "lmdb" }, v.text));
 }
 function liveMeterTick() {
@@ -639,7 +639,7 @@ function liveAudioLabel() {
   const b = document.querySelector("#liveMeter .lmlab");
   if (!b) return;
   b.className = "lmlab" + (LA.on ? " on" : "");
-  b.textContent = LA.on ? "Streaming audio - Mute" : "Streaming audio - Unmute";
+  b.textContent = LA.on ? "Streaming audio - Playing · Mute" : "Streaming audio - Muted · Unmute";
 }
 function liveAudioToggle() {
   if (LA.on) {
