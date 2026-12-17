@@ -113,6 +113,10 @@
   li.ok .num { background: var(--good); border-color: var(--good); color: #fff; }
   li.warning .num { background: var(--warning); border-color: var(--warning); color: #fff; }
   li.failed .num { background: var(--critical); border-color: var(--critical); color: #fff; }
+  /* Now tab: a failed step's icon blinks fast red and blue (Russ, 2026-12-16: "if something is wrong, the red icon on
+     the Now tab should be blinking fast red & blue") */
+  .nowcard li.failed .num { animation: alarm .5s steps(1, end) infinite; }
+  @keyframes alarm { 0% { background: #d81f1f; border-color: #d81f1f; } 50% { background: #1f4fd8; border-color: #1f4fd8; } }
   li.running .num { border-color: var(--s1); color: var(--s1); animation: pulse 1.4s ease-in-out infinite; }
   li.skipped .num { border-style: dashed; }
   @keyframes pulse { 50% { box-shadow: 0 0 0 6px var(--band); } }
@@ -965,7 +969,7 @@ function runCard(run, title, opts = {}) {
   const o = overall(run);
   const svc = serviceOf(run.service_id);
   const ts = isTestStream(run);   // the test stream: a test row with the Stop button (2026-11-26)
-  const card = el("section", { class: "card" + (run.is_test ? " test" : "") + (ts ? " teststream" : "") }, el("h2", {}, title),
+  const card = el("section", { class: "card" + (run.is_test ? " test" : "") + (ts ? " teststream" : "") + (opts.now ? " nowcard" : "") }, el("h2", {}, title),
     el("div", { class: "runhead" },
       el("div", {}, el("h3", {}, run.service_name),
         el("div", { class: "when" }, run.service_id === "TestLive" ? `Replay on ${fmtDay(day)} · nothing streams` : ts ? `Test stream on ${fmtDay(day)} · nothing is published` : run.is_test ? `Test run on ${fmtDay(day)}` : fmtDay(day) + (svc ? ` · ${fmtTime(atTime(day, svc.start))} to ${fmtTime(atTime(day, svc.cutoff))}` : ""))),
@@ -1316,7 +1320,7 @@ function renderNow() {
   // the top"): its card where "Now" would be, the red band above everything
   const ts = testStream();
   const current = ts || runs.find(r => overall(r).cls === "running") || runs[0];
-  if (current) kids.push(runCard(current, ts ? "Now · TEST" : current.run_date === ymd(new Date()) && overall(current).cls === "running" ? "Now" : "Latest service"));
+  if (current) kids.push(runCard(current, ts ? "Now · TEST" : current.run_date === ymd(new Date()) && overall(current).cls === "running" ? "Now" : "Latest service", { now: true }));
   else kids.push(el("section", { class: "card" }, el("h2", {}, "Latest service"), el("p", { class: "hint" }, "No service has reported yet.")));
   const mx = mixerCard();
   if (mx) kids.push(mx);
