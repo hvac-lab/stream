@@ -173,6 +173,9 @@
   /* "Streaming audio" up the right side of the bar (Russ, 2026-12-17: "it should be labled streaming audio somehow") */
   .live .livemeter .lmlab { position: absolute; left: 17px; top: 0; bottom: 0; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center;
     font-size: 12px; font-weight: 600; color: var(--ink-2); white-space: nowrap; line-height: 1; }
+  /* the label is the radio audio's own Mute / Unmute (Russ, 2026-12-17: "Change to Streaming audio - mute/unmute so I can hear it") */
+  .live .livemeter button.lmlab { background: none; border: 0; padding: 0; margin: 0; font-family: inherit; cursor: pointer; color: #1f6fd1; }
+  .live .livemeter button.lmlab.on { color: #d9472b; }
   .live .livemeter .lmbar { position: relative; flex: 1; width: 16px; border-radius: 4px; overflow: hidden; border: 1px solid var(--border);
     background: linear-gradient(to top, #2e9d4f 0%, #2e9d4f 62%, #e0b423 78%, #d9472b 100%); }
   .live .livemeter .lmcover { position: absolute; left: 0; right: 0; top: 0; height: 100%; background: #e9e9e9; transition: height .1s linear; }
@@ -591,7 +594,8 @@ function liveMeterEl() {
   const v = LM.view || { cls: "stale", cover: 100, peak: 0, text: "…" };
   return el("div", { class: "livemeter " + v.cls, id: "liveMeter", title: "Live sound level of the radio audio Rocket Broadcaster sends (from its recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut." },
     el("div", { class: "lmbar" }, el("div", { class: "lmcover", style: `height:${v.cover}%` }), el("div", { class: "lmpeak", style: `bottom:calc(${v.peak}% - 2px)` })),
-    el("div", { class: "lmlab" }, "Streaming audio"),
+    el("button", { class: "lmlab" + (LA.on ? " on" : ""), title: LA.on ? "Stop listening to the radio audio" : "Listen to the radio audio as the public hears it (live, so a little ahead of the bar and the video)", onclick: liveAudioToggle },
+      LA.on ? "Streaming audio - Mute" : "Streaming audio - Unmute"),
     el("div", { class: "lmdb" }, v.text));
 }
 function liveMeterTick() {
@@ -625,6 +629,30 @@ function liveMeterTick() {
   m.querySelector(".lmdb").textContent = v.text;
 }
 setInterval(liveMeterTick, 100);
+// listen to the public radio audio (Rocket Broadcaster -> Radio Mast) from the label next to the bar (Russ, 2026-12-17).
+// The Audio object lives outside the card that is rebuilt every 5 s; Mute drops it so it stops downloading (and stops
+// counting as a listener). It stops by itself when the card goes away (service over).
+// URL = AC Central's audioUrl for Morris North (its public "Listen" button; seen in the health-check logs).
+const RADIO_LISTEN_URL = "https://streams.radiomast.io/462fea16-1f53-46b9-9ca7-c93bbf77205f";
+const LA = { on: false, audio: null };
+function liveAudioLabel() {
+  const b = document.querySelector("#liveMeter .lmlab");
+  if (!b) return;
+  b.className = "lmlab" + (LA.on ? " on" : "");
+  b.textContent = LA.on ? "Streaming audio - Mute" : "Streaming audio - Unmute";
+}
+function liveAudioToggle() {
+  if (LA.on) {
+    if (LA.audio) { LA.audio.pause(); LA.audio.removeAttribute("src"); LA.audio.load(); LA.audio = null; }
+    LA.on = false;
+  } else {
+    LA.audio = new Audio(RADIO_LISTEN_URL + (RADIO_LISTEN_URL.includes("?") ? "&" : "?") + "t=" + Date.now());   // always the live edge
+    LA.audio.play().catch(() => { LA.on = false; LA.audio = null; liveAudioLabel(); });
+    LA.on = true;
+  }
+  liveAudioLabel();
+}
+setInterval(() => { if (LA.on && !document.getElementById("liveMeter")) liveAudioToggle(); }, 5000);
 function linkify(text) {
   const out = document.createDocumentFragment(); let last = 0; const re = /https:\/\/vimeo\.com\/\d+\/[0-9a-z]+/gi; let m;
   while ((m = re.exec(text))) { out.append(text.slice(last, m.index), el("a", { href: m[0], target: "_blank", rel: "noopener" }, m[0])); last = m.index + m[0].length; }
