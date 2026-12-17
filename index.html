@@ -54,6 +54,10 @@
     border: 3px solid rgba(22,163,74,.22); border-top-color: #16a34a; border-right-color: #16a34a; animation: spin .9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   nav.tabs button .livedot { display:inline-block; width: 9px; height: 9px; border-radius: 50%; background: #e02424; margin-right: 6px; vertical-align: middle; }
+  /* the red dot blinks fast red and blue while a step of the live service has failed (Russ, 2026-12-16: "if something
+     is wrong, the red icon on the Now tab should be blinking fast red & blue") */
+  nav.tabs button .livedot.alarm { animation: alarm .5s steps(1, end) infinite; }
+  @keyframes alarm { 0% { background: #e02424; } 50% { background: #1f4fd8; } }
   nav.tabs button .live { display:inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--s1); margin-left: 6px; vertical-align: middle; animation: blink 1.2s ease-in-out infinite; }
   @keyframes blink { 50% { opacity: .25; } }
   button, input[type=text], input[type=time], select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; }
@@ -113,10 +117,6 @@
   li.ok .num { background: var(--good); border-color: var(--good); color: #fff; }
   li.warning .num { background: var(--warning); border-color: var(--warning); color: #fff; }
   li.failed .num { background: var(--critical); border-color: var(--critical); color: #fff; }
-  /* Now tab: a failed step's icon blinks fast red and blue (Russ, 2026-12-16: "if something is wrong, the red icon on
-     the Now tab should be blinking fast red & blue") */
-  .nowcard li.failed .num { animation: alarm .5s steps(1, end) infinite; }
-  @keyframes alarm { 0% { background: #d81f1f; border-color: #d81f1f; } 50% { background: #1f4fd8; border-color: #1f4fd8; } }
   li.running .num { border-color: var(--s1); color: var(--s1); animation: pulse 1.4s ease-in-out infinite; }
   li.skipped .num { border-style: dashed; }
   @keyframes pulse { 50% { box-shadow: 0 0 0 6px var(--band); } }
@@ -1007,6 +1007,7 @@ function renderTabs() {
   // a spinning green ring left of "Now" while a step after the service is in progress (Russ, 2026-12-13: "Add a green
   // spinning icon to the left of the Now tab during the In progress"); the red live dot comes first when both show
   const AFTER = ["analysis", "trim", "vimeo", "accentral", "sheet", "report"];
+  const failNow = liveNow && (state.runs || []).some(r => !r.is_test && r.run_date === ymd(new Date()) && ["pending", "running"].includes(stepOf(r, "stop").status) && (r.steps || []).some(s => s.status === "failed"));
   const workNow = (state.runs || []).some(r => !r.is_test && (r.steps || []).some(s => s.status === "running" && AFTER.includes(s.key)));
   for (const [k, label] of TABS) {
     if (hidden(k)) continue;
@@ -1016,7 +1017,7 @@ function renderTabs() {
         if ((k === "announcements" || k === "greetings") && !state.ann) { try { await loadAnn(); render(); } catch (e) { screen(el("section", { class: "card" }, "Could not load: " + (e.message || e))); } } } },
       // a red dot left of "Now" while the service is live in church (Russ, 2026-12-13: "Add a red dot to the left of the
       // word Now ... when Live in Church. When not live, no dots")
-      k === "now" && liveNow ? el("span", { class: "livedot", title: "Live in church now" }) : null,
+      k === "now" && liveNow ? el("span", { class: "livedot" + (failNow ? " alarm" : ""), title: failNow ? "Live in church now: a step has failed" : "Live in church now" }) : null,
       k === "now" && workNow ? el("span", { class: "spin", title: "The church PC is working on the service (in progress)" }) : null,
       label, k === "tests" && testLive ? el("span", { class: "live", title: "a test is running" }) : null));
   }
