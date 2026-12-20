@@ -604,14 +604,16 @@ function publicLevels(L) {
   if (L && L.run_key && P.run_key && P.run_key !== L.run_key) return null;
   return P;
 }
-// the live card's counts without the church PC's own listening: while public_levels.py plays the radio stream it is one
-// Radio Mast listener, so Audio "Current" (and the Total) count one less. Vimeo's viewer count did not go up for its
-// HLS reads (2026-12-20 test, as with page players on 2026-11-22), so Video is left as Vimeo reports it.
+// the live card's counts without the church PC's own listening (public_levels.py plays both public streams). Checked
+// 2026-12-20 10:22-10:30 AM: with the PC playing the radio stream for 3+ minutes Radio Mast still reported 0 listeners
+// and Vimeo stayed at 1 (its HLS reads did not count, as with page players on 2026-11-22), so nothing is taken off
+// (LEVELS_COUNTED = 0). Should Radio Mast start counting the PC, set it to 1: Audio "Current" and the Total drop by one.
+const LEVELS_COUNTED = 0;
 function watchingNow(L) {
   const V = state.watching;
   if (!(V && V.active && V.run_key === L.run_key)) return null;
   const P = publicLevels(L);
-  if (!P || !P.audio || !V.audio) return V;
+  if (!LEVELS_COUNTED || !P || !P.audio || !V.audio) return V;
   const audio = { ...V.audio, current: Math.max(0, (Number(V.audio.current) || 0) - 1) };
   const total = V.total ? { ...V.total, current: Math.max(0, (Number(V.video?.current) || 0) + audio.current) } : V.total;
   return { ...V, audio, total };
@@ -2610,7 +2612,7 @@ function renderHistory() {
 // What the church PC does by itself, for showing others (Russ, 2026-11-10). KEEP IT CURRENT: when a step, a time,
 // a service (OBS, Rocket, Vimeo, Radio Mast, AC Central, sheet, report) or a hand-off changes, change it here too
 // and move MAP_UPDATED. The 12 steps are the ones the PC reports (Common.psm1 $MnSteps, the Now tab).
-const MAP_UPDATED = "2026-12-12";
+const MAP_UPDATED = "2026-12-20";
 // The flowchart (boxes, arrows, decisions), drawn as SVG in a 1100 x 720 frame: band 1 live stream, band 2 check and
 // stop, band 3 after the service. Coordinates are by hand; an arrow ends at the edge of the box it points to.
 function processSvg(K, svcs, t, short) {
@@ -2716,7 +2718,7 @@ function renderProcessMap() {
         step(4, "Audio streaming", "The PC starts Rocket Broadcaster at the same time; it sends the sound to Radio Mast.", ["Rocket Broadcaster", "Radio Mast"])),
       phase("During", ["6 minutes in", ...list("check")],
         step(5, "Video and sound checked", "OBS streaming and recording, mic level, camera moving; AC Central lists Morris North live with audio and video; the radio stream has sound (if the room is still quiet, it listens every minute and judges the radio once the service starts, up to 20 minutes); the public player's picture moves. A problem sends an alert to the PC and a phone.", ["AC Central", "Radio Mast", "Phone alert"]),
-        step(null, "Live in church", "The whole service long, every 10 seconds the PC listens to the last 20 seconds of the sound: who is speaking (by voice) or which hymn is sung (the announced number or the words). It shows at the top of the Now tab within about 30 seconds, with the Bible readings so far (a few minutes into each reading) and how many people listen to the audio (Radio Mast) and watch the video (Vimeo) right now, read once a minute. The card also plays the live video itself (the one AC Central shows, about half a minute behind), muted until you press the speaker button.", ["Rocket Broadcaster", "Vimeo", "Radio Mast", "Now tab"])),
+        step(null, "Live in church", "The whole service long, every 10 seconds the PC listens to the last 20 seconds of the sound: who is speaking (by voice) or which hymn is sung (the announced number or the words). It shows at the top of the Now tab within about 30 seconds, with the Bible readings so far (a few minutes into each reading) and how many people listen to the audio (Radio Mast) and watch the video (Vimeo) right now, read once a minute. The card also plays the live video itself (the one AC Central shows, about half a minute behind), muted until you press the speaker button. Two level bars next to it show the sound of the PUBLIC streams as a listener on AC Central hears them: the PC plays the Vimeo live video and the Radio Mast audio stream itself, so a stream that goes silent on the internet shows at once (if they cannot be read, the PC's own recordings stand in, marked \u201c(PC)\u201d).", ["Rocket Broadcaster", "Vimeo", "Radio Mast", "Now tab"])),
       phase("Stop", ["whichever comes first:", "5 min after the ministers walk off", "the Stop button", "the set time:", ...list("cutoff")],
         step(6, "Stream stopped", "Stops OBS and Rocket Broadcaster and lets the recordings finish writing. Three ways, whichever comes first: near the end the PC watches the platform in the camera picture and stops 5 minutes after the ministers have walked off (a kneeling prayer is shorter); anyone on the list can press “Service is over: stop the stream now” on the Now tab (the PC stops within a minute); or the set time. If the stream was already stopped, the set time does nothing more. Then on to step 7.", ["Camera", "OBS", "Rocket Broadcaster", "Now tab"])),
       phase("After", "about 30 to 40 minutes, no one needed",
