@@ -1327,7 +1327,12 @@ function liveCard() {
   card.append(now);
   const hy = (L.hymns || []).filter(h => h.number);
   const la = L.lastAnnounced;
-  if (la && la.number && L.state !== "singing" && !hy.some(h => String(h.number) === String(la.number) && h.time >= la.time))
+  // "Announced at" = a hymn number just given out that is not being sung yet (the gap between the announcement and
+  // the singing, about a minute). Only for 3 minutes after it: a number heard in the middle of a sermon stayed up for
+  // 10 min on Dec 20 PM (Russ: "If we sang it, this doesn't have to be listed here ... I'm [not] even sure why this is
+  // listed now"). The time is hh:mm of today.
+  const laMin = la && la.time ? (() => { const [hh, mm] = String(la.time).split(":").map(Number); const d = new Date(); return (d.getHours() * 60 + d.getMinutes()) - (hh * 60 + mm); })() : 99;
+  if (la && la.number && L.state !== "singing" && laMin >= 0 && laMin <= 3 && !hy.some(h => String(h.number) === String(la.number) && h.time >= la.time))
     card.append(el("div", { class: "sub" }, `Announced at ${la.time}: #${la.number} ${la.title || ""}${la.hymnal ? " · " + bookName(la) : ""}`));
   card.append(...liveDetails(L, watchingNow(L), false));
   return card;
