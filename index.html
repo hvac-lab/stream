@@ -53,7 +53,7 @@
   .spin { display:inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -2px; border-radius: 50%; box-sizing: border-box;
     border: 3px solid rgba(22,163,74,.22); border-top-color: #16a34a; border-right-color: #16a34a; animation: spin .9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  nav.tabs button .livedot { display:inline-block; width: 9px; height: 9px; border-radius: 50%; background: #e02424; margin-right: 6px; vertical-align: middle; }
+  nav.tabs button .livedot { display:inline-block; width: 9px; height: 9px; border-radius: 50%; background: #e02424; margin-right: 6px; vertical-align: middle; position: relative; top: -2px; }
   /* the red dot blinks fast red and blue while a step of the live service has failed (Russ, 2026-12-16: "if something
      is wrong, the red icon on the Now tab should be blinking fast red & blue") */
   nav.tabs button .livedot.alarm { animation: alarm .5s steps(1, end) infinite; }
@@ -167,11 +167,17 @@
   .live .livevidrow table.counts { margin-left: auto; }
   /* the live level bar right of the video (Russ, 2026-12-17: "To the right of the video, add a Live level bar, bouncing
      up and down"): the sound Rocket Broadcaster sends, played back 0.1 s at a time (liveMeterTick) */
-  .live .livevidwrap { display: flex; align-items: stretch; gap: 8px; width: min(432px, 100%); }
+  .live .livevidwrap { display: flex; align-items: stretch; gap: 8px; width: min(480px, 100%); }
+  /* the speaker icon on top of each bar, its top level with the video's (Russ, 2026-12-20: "Add this to the top of the
+     sound bars ... This will be used to mute and unmute"); the bar starts 4 px under it */
+  .live .livemeter .lmicon { width: 18px; height: 18px; margin: 0 0 4px -1px; padding: 0; border: 0; background: none; cursor: pointer;
+    color: var(--ink-2); display: block; flex: 0 0 auto; }
+  .live .livemeter .lmicon.on { color: #1f6fd1; }
+  .live .livemeter .lmicon svg { width: 18px; height: 18px; display: block; }
   .live .livevidwrap .livevideo { flex: 1 1 auto; width: auto; min-width: 0; }
   .live .livemeter { position: relative; display: flex; flex-direction: column; align-items: flex-start; width: 40px; font-size: 11px; color: var(--muted); }
   /* "Streaming audio" up the right side of the bar (Russ, 2026-12-17: "it should be labled streaming audio somehow") */
-  .live .livemeter .lmlab { position: absolute; left: 17px; top: 0; bottom: 0; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center;
+  .live .livemeter .lmlab { position: absolute; left: 17px; top: 22px; bottom: 0; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center;
     font-size: 12px; font-weight: 600; color: var(--ink-2); white-space: nowrap; line-height: 1; }
   /* the label is the radio audio's own Mute / Unmute (Russ, 2026-12-17: "Change to Streaming audio - mute/unmute so I can hear it") */
   .live .livemeter button.lmlab { background: none; border: 0; padding: 0; margin: 0; font-family: inherit; cursor: pointer; color: #1f6fd1; }
@@ -510,6 +516,10 @@ function liveVideoDrop() {
 // so the label also follows Vimeo's own unmute button.
 const lvSend = (method, value) => { try { LV.frame.contentWindow.postMessage(JSON.stringify(value === undefined ? { method } : { method, value }), "*"); } catch {} };
 function liveVideoLabel() {
+  // the video bar's icon and label follow the player's sound too (2026-12-20)
+  lmIconSet("video");
+  const vb = document.querySelector("#liveMeterVideo .lmlab");
+  if (vb && vb.textContent !== lmVideoText()) { vb.textContent = lmVideoText(); vb.className = "lmlab" + (!LV.muted ? " on" : ""); }
   if (!LV.btn) return;
   LV.btn.textContent = LV.muted ? "🔇 Unmute" : "🔊 Mute";
   LV.btn.title = LV.muted ? "Turn the sound on" : "Turn the sound off";
@@ -577,32 +587,73 @@ setInterval(liveClockTick, 1000);
 // 0.1 s, the last one at audioAt. The page queues them and plays them back at the pace they were heard, a steady
 // delay behind (about 20-30 s, like the video), so the bar moves all the time. No new numbers for a while: grey bar,
 // "no data". The last 3 s all below -80 dB (the input cut; a quiet room is about -62): red "No sound".
-const LM = { q: [], lastAt: null, offset: null, peak: -99, peakAt: 0 };
+// A second bar, left of it, for the VIDEO stream's sound (Russ, 2026-12-20: "add another one for the video. Place it
+// between the video and the streaming audio"): 'live'.videoLevels / videoAudioAt, read by live.py from OBS's own
+// recording (hybrid MP4) as it grows = the sound OBS sends to AC Central / Vimeo. Same rules, one state per bar (LMS).
+const LMS = { audio: { q: [], lastAt: null, offset: null, peak: -99, peakAt: 0 }, video: { q: [], lastAt: null, offset: null, peak: -99, peakAt: 0 } };
+const LM_KINDS = { audio: { id: "liveMeter", levels: "levels", at: "audioAt" }, video: { id: "liveMeterVideo", levels: "videoLevels", at: "videoAudioAt" } };
 const LM_LO = -72, LM_HI = -18;   // bottom and top of the bar, dBFS
-function liveMeterFeed(L) {
-  if (!L || !L.active || !Array.isArray(L.levels) || !L.levels.length || !L.audioAt || L.audioAt === LM.lastAt) return;
-  LM.lastAt = L.audioAt;
-  const step = (Number(L.levelsStep) || 0.1) * 1000, end = new Date(L.audioAt).getTime(), n = L.levels.length;
+function liveMeterFeed(L) { for (const k of Object.keys(LM_KINDS)) liveMeterFeedOne(L, k); }
+function liveMeterFeedOne(L, kind) {
+  const LM = LMS[kind], K = LM_KINDS[kind];
+  const lv = L && L[K.levels], at = L && L[K.at];
+  if (!L || !L.active || !Array.isArray(lv) || !lv.length || !at || at === LM.lastAt) return;
+  LM.lastAt = at;
+  const step = (Number(L.levelsStep) || 0.1) * 1000, end = new Date(at).getTime(), n = lv.length;
   const newest = LM.q.length ? LM.q[LM.q.length - 1].t : -Infinity;
-  for (let i = 0; i < n; i++) { const t = end - (n - 1 - i) * step; if (t > newest + step / 2) LM.q.push({ t, db: L.levels[i] }); }
+  for (let i = 0; i < n; i++) { const t = end - (n - 1 - i) * step; if (t > newest + step / 2) LM.q.push({ t, db: lv[i] }); }
   // how far behind to play: this batch's age plus one reading's worth (10 s) and a little, eased so the bar never jumps
   const want = (Date.now() - end) + 11000;
   LM.offset = LM.offset == null || Math.abs(want - LM.offset) > 20000 ? want : LM.offset * 0.8 + want * 0.2;
 }
-function liveMeterEl() {
+// the speaker icon on top of each bar (Russ, 2026-12-20): waves when playing, an X when muted
+function speakerSvg(on) {
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>' +
+    (on ? '<path d="M16.5 9a4 4 0 0 1 0 6"/><path d="M19 6.5a7.5 7.5 0 0 1 0 11"/>' : '<path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>') + '</svg>';
+}
+function lmIcon(kind) {
+  const on = kind === "audio" ? LA.on : !LV.muted;
+  const what = kind === "audio" ? "the streaming audio" : "the video";
+  const b = el("button", { class: "lmicon" + (on ? " on" : ""), title: (on ? "Mute " : "Unmute ") + what, "aria-label": (on ? "Mute " : "Unmute ") + what,
+    onclick: kind === "audio" ? liveAudioToggle : liveVideoSound });
+  b.innerHTML = speakerSvg(on);
+  return b;
+}
+function lmIconSet(kind) {
+  const b = document.querySelector(`#${LM_KINDS[kind].id} .lmicon`);
+  if (!b) return;
+  const on = kind === "audio" ? LA.on : !LV.muted, what = kind === "audio" ? "the streaming audio" : "the video";
+  if (b.classList.contains("on") === on && b.innerHTML) return;
+  b.className = "lmicon" + (on ? " on" : "");
+  b.title = (on ? "Mute " : "Unmute ") + what; b.setAttribute("aria-label", b.title);
+  b.innerHTML = speakerSvg(on);
+}
+const lmVideoText = () => LV.muted ? "Video stream - Muted · Unmute" : "Video stream - Playing · Mute";
+function liveMeterEl(kind = "audio") {
   // drawn as the last tick left it (the card is rebuilt every 5 s; a fresh grey bar would flicker)
-  const v = LM.view || { cls: "stale", cover: 100, peak: 0, text: "…" };
-  return el("div", { class: "livemeter " + v.cls, id: "liveMeter", title: "Live sound level of the radio audio Rocket Broadcaster sends (from its recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut." },
+  const v = LMS[kind].view || { cls: "stale", cover: 100, peak: 0, text: "…" };
+  const label = kind === "audio"
+    ? el("button", { class: "lmlab" + (LA.on ? " on" : ""), title: LA.on ? "Stop listening to the radio audio" : "Listen to the radio audio as the public hears it (live, so a little ahead of the bar and the video)", onclick: liveAudioToggle },
+        LA.on ? "Streaming audio - Playing · Mute" : "Streaming audio - Muted · Unmute")
+    : el("button", { class: "lmlab" + (!LV.muted ? " on" : ""), title: LV.muted ? "Turn the video's sound on" : "Turn the video's sound off", onclick: liveVideoSound }, lmVideoText());
+  const tip = kind === "audio"
+    ? "Live sound level of the radio audio Rocket Broadcaster sends (from its recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut."
+    : "Live sound level of the video stream OBS sends to AC Central / Vimeo (from OBS's recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut.";
+  return el("div", { class: "livemeter " + v.cls, id: LM_KINDS[kind].id, title: tip },
+    lmIcon(kind),
     el("div", { class: "lmbar" }, el("div", { class: "lmcover", style: `height:${v.cover}%` }), el("div", { class: "lmpeak", style: `bottom:calc(${v.peak}% - 2px)` })),
-    el("button", { class: "lmlab" + (LA.on ? " on" : ""), title: LA.on ? "Stop listening to the radio audio" : "Listen to the radio audio as the public hears it (live, so a little ahead of the bar and the video)", onclick: liveAudioToggle },
-      LA.on ? "Streaming audio - Playing · Mute" : "Streaming audio - Muted · Unmute"),
+    label,
     el("div", { class: "lmdb" }, v.text));
 }
-function liveMeterTick() {
-  const m = document.getElementById("liveMeter");
+function liveMeterTick() { for (const k of Object.keys(LM_KINDS)) liveMeterTickOne(k); }
+function liveMeterTickOne(kind) {
+  const LM = LMS[kind];
+  const m = document.getElementById(LM_KINDS[kind].id);
   if (!m) return;
   let db = null, silent = false;
-  if (demo) db = -45 + 14 * Math.sin(Date.now() / 700) * Math.sin(Date.now() / 230) + (Math.random() * 6 - 3);
+  if (demo) db = kind === "audio" ? -45 + 14 * Math.sin(Date.now() / 700) * Math.sin(Date.now() / 230) + (Math.random() * 6 - 3)
+                                  : -40 + 12 * Math.sin(Date.now() / 520) * Math.sin(Date.now() / 310) + (Math.random() * 8 - 4);
   else if (LM.offset != null && LM.q.length) {
     const t = Date.now() - LM.offset;
     while (LM.q.length > 1 && LM.q[1].t <= t) LM.q.shift();   // keep the sample now playing at the front
@@ -636,6 +687,7 @@ setInterval(liveMeterTick, 100);
 const RADIO_LISTEN_URL = "https://streams.radiomast.io/462fea16-1f53-46b9-9ca7-c93bbf77205f";
 const LA = { on: false, audio: null };
 function liveAudioLabel() {
+  lmIconSet("audio");
   const b = document.querySelector("#liveMeter .lmlab");
   if (!b) return;
   b.className = "lmlab" + (LA.on ? " on" : "");
@@ -1355,7 +1407,7 @@ function liveDetails(L, V, ended) {
     el("div", { class: "livevidwrap" },
       el("div", { class: "livevideo", id: "liveVideoSlot", "data-src": L.video, "data-run": L.run_key || "" },
         demo && !params.get("video") ? el("span", {}, "Live video") : null),
-      liveMeterEl()),
+      liveMeterEl("video"), liveMeterEl("audio")),
     counts));
   if (hy.length) out.push(ended ? null : el("div", { class: "sub lbl" }, "Hymns:"),   // was "Hymns so far:" (Russ, 2026-11-26)
     // under step 7 one column, oldest first, "Hymns of Zion - #291 - O For a Thousand Tongues" (Russ, 2026-11-19)
