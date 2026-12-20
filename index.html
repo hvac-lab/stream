@@ -1300,7 +1300,7 @@ function liveCard() {
   const since = L.since ? new Date(L.since) : startStep.at ? new Date(startStep.at) : null;
   const isT = /_Test(Special|Live)$/.test(L.run_key || "");   // the test stream or the live-card replay (2026-11-26)
   const card = el("section", { class: "card live" + (isT ? " teststream" : "") },
-    el("div", { class: "stepline" }, el("span", { class: "tag" }, isT ? (L.replayOf ? "Live in church · TEST REPLAY" : "Live in church · TEST") : "Live in church"),
+    el("div", { class: "stepline" }, el("span", { class: "tag" }, isT ? (L.replayOf ? "Live · TEST REPLAY" : "Live · TEST") : "Live"),
       el("div", { class: "sub livehead" },
         el("div", { id: "liveClock" }, fmtDateTimeS(new Date())),
         since ? el("div", { title: `Streaming since ${fmtTime(since)}` }, "Duration: ", el("span", { id: "liveDur", "data-since": since.toISOString() }, fmtDuration(Date.now() - since))) : null,   // "Duration: 34:44" (Russ, 2026-11-26)
