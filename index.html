@@ -1837,10 +1837,18 @@ function renderGreetings() {
   const frameBtns = el("div", { class: "seg" }, ...[...FRAMES.slice(0, 2), ["all", "All time"]].map(([k, label]) =>
     el("button", { class: state.frame === k ? "on" : "", onclick: () => { state.frame = k; store.set("frame", k); render(); } }, label)));
   const setDates = (f, t) => { state.frame = "custom"; state.frameDates = { from: f, to: t }; store.set("frame", "custom"); store.set("frameDates", state.frameDates); render(); };
+  // with a preset (2026 / Past 12 months / All time) From / To show the first and last service with greetings in it,
+  // not Jan 1 and today (Russ, 2026-12-20: "put the actual date range for 2026 of what it is reporting. Do that for
+  // future years also"); the counts use the preset as before, typed dates work as before
+  let showFrom = from, showTo = to;
+  if (state.frame !== "custom") {
+    const days = state.ann.filter(r => ((r.combined || {}).greetings || []).length).map(r => String(r.service_date).slice(0, 10)).filter(d => d >= from && d <= to);
+    if (days.length) { showFrom = days.reduce((a, d) => d < a ? d : a); showTo = days.reduce((a, d) => d > a ? d : a); }
+  }
   const kids = [el("div", { class: "toolbar" }, frameBtns),
-    el("div", { class: "toolbar", style: "margin-top:-6px" }, el("label", {}, "From", el("input", { type: "date", value: from, onchange: (e) => setDates(e.target.value, to) })),
-      el("label", {}, "To", el("input", { type: "date", value: to, onchange: (e) => setDates(from, e.target.value) })),
-      el("span", { class: "hint" }, from ? `${fmtDate(parseYmd(from))} to ${fmtDate(parseYmd(to))}` : ""))];
+    el("div", { class: "toolbar", style: "margin-top:-6px" }, el("label", {}, "From", el("input", { type: "date", value: showFrom, onchange: (e) => setDates(e.target.value, showTo) })),
+      el("label", {}, "To", el("input", { type: "date", value: showTo, onchange: (e) => setDates(showFrom, e.target.value) })),
+      el("span", { class: "hint" }, showFrom ? `${fmtDate(parseYmd(showFrom))} to ${fmtDate(parseYmd(showTo))}` : ""))];
   // the tally: only churches that sent greetings in the frame
   const counts = new Map(), last = new Map(), place = new Map(); let unmatched = 0, services = 0;
   for (const row of state.ann) {
