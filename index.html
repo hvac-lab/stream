@@ -1842,7 +1842,9 @@ function renderGreetings() {
   // future years also"); the counts use the preset as before, typed dates work as before
   let showFrom = from, showTo = to;
   if (state.frame !== "custom") {
-    const days = state.ann.filter(r => ((r.combined || {}).greetings || []).length).map(r => String(r.service_date).slice(0, 10)).filter(d => d >= from && d <= to);
+    // every service that was analyzed counts, also one with no greetings (Russ, 2026-12-20: "End date would be Dec 20,
+    // 2026, even if zero is reported, it was reported of none, which counts"); a Monday preliminary row does not
+    const days = state.ann.filter(r => r.am || r.pm).map(r => String(r.service_date).slice(0, 10)).filter(d => d >= from && d <= to);
     if (days.length) { showFrom = days.reduce((a, d) => d < a ? d : a); showTo = days.reduce((a, d) => d > a ? d : a); }
   }
   const kids = [el("div", { class: "toolbar" }, frameBtns),
@@ -3094,6 +3096,13 @@ function renderStats() {
   if (view === "hymn" && state.frame !== "custom" && hymns.length) {
     from = hymns.reduce((a, h) => h.sung_date < a ? h.sung_date : a, hymns[0].sung_date).slice(0, 10);
     to = hymns.reduce((a, h) => h.sung_date > a ? h.sung_date : a, hymns[0].sung_date).slice(0, 10);
+    // the last ANALYZED service counts too, also with no hymns found (Russ, 2026-12-20, on Greetings: "even if zero is
+    // reported, it was reported of none, which counts")
+    const lim = frameRange(String(firstHymn).slice(0, 10));
+    for (const r of state.runs || []) {
+      const d = String(r.run_date).slice(0, 10);
+      if (!r.is_test && d >= lim.from && d <= lim.to && ["ok", "warning"].includes(stepOf(r, "analysis").status)) { if (d > to) to = d; if (d < from) from = d; }
+    }
   }
   const setDates = (f, t) => { state.frame = "custom"; state.frameDates = { from: f, to: t }; store.set("frame", "custom"); store.set("frameDates", state.frameDates); render(); };
   const fromIn = el("input", { type: "date", value: from, onchange: (e) => setDates(e.target.value, to) });
