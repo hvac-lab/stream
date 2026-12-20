@@ -194,7 +194,7 @@
   /* on a phone the counts wrap under the video: leave room for the dB numbers and "AC Central" that hang below the bars
      (Russ, 2026-12-20: "On mobile, the stats are overlapping the AC Central under the bars"); row gap only, the side gap stays */
   .live .livevidrow:has(.livemeter) { row-gap: 46px; }
-  .live table.counts.countsbelow { margin-top: 12px; }
+  .live table.counts.countsbelow { margin: 0 0 12px 0; }
   /* "AC Central" under both bars = where the two sounds are read (Russ, 2026-12-20: "Put AC Central under the bars"),
      centered between the two bars, in the row's bottom margin under the dB numbers */
   .live .livevidwrap { position: relative; }
@@ -1495,15 +1495,14 @@ function liveDetails(L, V, ended) {
         demo && !params.get("video") ? el("span", {}, "Live video") : null),
       liveMeterEl("video"), liveMeterEl("audio"),
       el("div", { class: "lmsrc", title: "Both bars are the sound of the public streams as AC Central plays them" }, "AC Central"))));
+  // with the video the counts sit right under it, on the left (Russ, 2026-12-20: "Move the stats under the video, align to the left side, both PC and mobile")
+  if (video && counts) { counts.classList.add("countsbelow"); out.push(counts); }
   if (hy.length) out.push(ended ? null : el("div", { class: "sub lbl" }, "Hymns:"),   // was "Hymns so far:" (Russ, 2026-11-26)
     // under step 7 one column, oldest first, "Hymns of Zion - #291 - O For a Thousand Tongues" (Russ, 2026-11-19)
     ended ? el("div", { class: "hymnlist" }, ...hy.map(h => el("div", {}, [bookName(h), `#${h.number}`, h.title].filter(Boolean).join(" - "))))
       // the live card: one column too, with the time first (Russ, 2026-11-22: "12:22 - #432 Sound the Battle Cry, make
       // it in a single column, format like this Tabernacle Hymns - #99 - The Solid Rock")
       : el("div", { class: "hymnlist" }, ...hy.map(h => el("div", {}, [h.time, bookName(h), `#${h.number}`, h.title].filter(Boolean).join(" - ")))));
-  // with the video the counts go under the hymns, bottom right of the card (Russ, 2026-12-20: "For mobile, can you put it
-  // under the hymns", then "do the same for the computer version, counts under hymns")
-  if (video && counts) { counts.classList.add("countsbelow"); out.push(counts); }
   return out;
 }
 
