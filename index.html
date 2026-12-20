@@ -212,7 +212,7 @@
   #liveVideo .lvbadge.live { background: #2e9d4f; }
   #liveVideo .lvbadge.bad { background: #d9472b; }
   /* the three status blocks under the video, same look as the badge, all the same size (Russ, 2026-12-20) */
-  .live .lsblocks { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  .live .lsblocks { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 0 10px; }
   .live .lsb { box-sizing: border-box; width: 150px; padding: 2px 0; text-align: center; font-size: 14px; font-weight: 700; line-height: 1.4;
     color: #fff; border-radius: 6px; background: #8a8a8a; cursor: default; }
   .live .lsb.ok { background: #2e9d4f; }
@@ -598,8 +598,12 @@ function liveStatusView(k) {
   return last.every(x => x < -80) ? { cls: "bad", tip: `${name}: NO SOUND for the last 10 s (below -80 dB)` }
     : { cls: "ok", tip: `${name}: sound OK, ${db} dB over the last 10 s` };
 }
+// then (Russ 13:22: "AC Central should be the same size font color as Ministers and hymns, under it put Video audio, under
+// that one put Streaming audio"): "AC Central:" is a label like "Ministers:" / "Hymns:", the two sound blocks stacked under
+// it; the picture state stays on the badge on the video
 function liveStatusBlocks() {
-  return el("div", { class: "lsblocks" }, ...LSB.map(([k, txt]) => { const v = liveStatusView(k); return el("div", { class: "lsb" + (v.cls ? " " + v.cls : ""), id: "lsb-" + k, title: v.tip }, txt); }));
+  return el("div", { class: "lsblocks" }, el("div", { class: "sub lbl", style: "font-weight:700; margin-top:0" }, "AC Central:"),   // bold (Russ: "Bold AC Central")
+    ...LSB.filter(([k]) => k !== "ac").map(([k, txt]) => { const v = liveStatusView(k); return el("div", { class: "lsb" + (v.cls ? " " + v.cls : ""), id: "lsb-" + k, title: v.tip }, txt); }));
 }
 setInterval(() => {
   for (const [k] of LSB) {
