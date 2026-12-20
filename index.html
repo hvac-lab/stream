@@ -477,7 +477,7 @@ const DATA_TABS = [...Object.keys(STATS_TABS), "copyright", "viewers"];   // nee
 const oldTab = (t) => t === "stats" ? ({ hymn: "hymns", readings: "bible" }[store.get("statsView", "")] || "ministers") : t;
 const state = { sb: null, user: null, admin: false, tab: oldTab(store.get("tab", "now")),
                 sermons: null, hymns: null, rights: new Map(), viewers: [], statsAt: 0, sorts: store.get("sorts2", {}), showAll: new Set(),
-                frame: store.get("frame", "2026"), frameDates: store.get("frameDates", { from: "", to: "" }), bibleView: store.get("bibleView", "books"), booksOpen: store.get("booksOpen", false), cr: store.get("cr2", { preset: "year", from: "", to: "", which: "only" }), crView: store.get("crView", "report"), crEdit: null, crMsg: null,
+                frame: store.get("frame", "2026"), frameDates: store.get("frameDates", { from: "", to: "" }), bibleView: store.get("bibleView", "books"), booksOpen: store.get("booksOpen", false), cr: store.get("cr3", { preset: "12m", from: "", to: "", which: "only" }), crView: store.get("crView", "report"), crEdit: null, crMsg: null,
                 runs: [], tests: [], requests: [], users: [], control: new Map(), schedule: null, pcSeen: null, timer: null,
                 asking: null, busy: false, msg: null, openHist: new Set(), sort: store.get("sort", { key: "date", dir: "desc" }),
                 testSource: null, testMode: "quick", testMsg: null };
@@ -3235,7 +3235,7 @@ function tallyHymns(list) {
 function renderCopyright() {
   if (!state.sermons) return loadingCard();
   const { from, to } = crRange();
-  const setCr = (patch) => { state.cr = { ...state.cr, ...patch }; store.set("cr2", state.cr); state.crEdit = null; render(); };
+  const setCr = (patch) => { state.cr = { ...state.cr, ...patch }; store.set("cr3", state.cr); state.crEdit = null; render(); };
   const presets = [["month", "This month"], ["lastmonth", "Last month"], ["year", "This year"], ["12m", "Past 12 months"], ["all", "All"]];
   const fromIn = el("input", { type: "date", value: from, onchange: (e) => setCr({ preset: "custom", from: e.target.value, to }) });
   const toIn = el("input", { type: "date", value: to, onchange: (e) => setCr({ preset: "custom", from, to: e.target.value }) });
