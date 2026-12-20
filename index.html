@@ -211,6 +211,12 @@
     color: #fff; border-radius: 6px; background: #8a8a8a; pointer-events: auto; }
   #liveVideo .lvbadge.live { background: #2e9d4f; }
   #liveVideo .lvbadge.bad { background: #d9472b; }
+  /* the three status blocks under the video, same look as the badge, all the same size (Russ, 2026-12-20) */
+  .live .lsblocks { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  .live .lsb { box-sizing: border-box; width: 150px; padding: 2px 0; text-align: center; font-size: 14px; font-weight: 700; line-height: 1.4;
+    color: #fff; border-radius: 6px; background: #8a8a8a; cursor: default; }
+  .live .lsb.ok { background: #2e9d4f; }
+  .live .lsb.bad { background: #d9472b; }
   .live .livehead { text-align: right; line-height: 1.35; }
   .live .livehead #liveDur { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
   @media (max-width: 560px) { .live .hymncols { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
@@ -569,6 +575,40 @@ function liveVideoBadge() {
     : `The video as AC Central shows it to the public, checked by the church PC once a second: brightness ${p.brightness}, motion ${p.motion ?? "-"} (black under 16; frozen = no change for 30 s)`;
 }
 setInterval(liveVideoBadge, 1000);
+// Three status blocks under the video, same look as the badge (Russ, 2026-12-20: "Add under the video with green red words,
+// that look like the AC Central Live ... AC Central / Video audio / Streaming audio ... the block for each phrase should be
+// the same size"): green = working on the public side, red = a problem, grey = no fresh reading (older than 60 s, or the
+// public stream could not be read and the bars show the PC's own sound). Video audio / Streaming audio are red when the
+// last 10 s of the public sound are all below -80 dB (the bars' "No sound" rule).
+const LSB = [["ac", "AC Central"], ["video", "Video audio"], ["audio", "Streaming audio"]];
+function liveStatusView(k) {
+  if (demo) return { cls: "ok", tip: "Demo" };
+  if (k === "ac") {
+    const p = livePicture();
+    if (!p) return { cls: "", tip: "AC Central: no fresh reading of the public video (the church PC watches it once a second)" };
+    return p.state === "live" ? { cls: "ok", tip: `AC Central: the public video is live, picture moving (brightness ${p.brightness}, motion ${p.motion ?? "-"})` }
+      : { cls: "bad", tip: `AC Central: the public video is ${p.state === "black" ? "BLACK" : "FROZEN"} (brightness ${p.brightness}, motion ${p.motion ?? "-"})` };
+  }
+  const name = k === "video" ? "Video audio (the sound of the public video on AC Central / Vimeo)" : "Streaming audio (the public radio stream on AC Central / Radio Mast)";
+  const P = publicLevels(state.live), s = P && P[k];
+  const lv = s && Array.isArray(s.levels) ? s.levels : [];
+  if (!lv.length || !s.at || Date.now() - new Date(s.at).getTime() > 60000)
+    return { cls: "", tip: `${name}: the public stream could not be read just now${LMS[k]?.pcNote ? " (the bar shows the church PC's own sound)" : ""}` };
+  const last = lv.slice(-100), db = Math.round(10 * Math.log10(last.reduce((a, x) => a + Math.pow(10, x / 10), 0) / last.length));
+  return last.every(x => x < -80) ? { cls: "bad", tip: `${name}: NO SOUND for the last 10 s (below -80 dB)` }
+    : { cls: "ok", tip: `${name}: sound OK, ${db} dB over the last 10 s` };
+}
+function liveStatusBlocks() {
+  return el("div", { class: "lsblocks" }, ...LSB.map(([k, txt]) => { const v = liveStatusView(k); return el("div", { class: "lsb" + (v.cls ? " " + v.cls : ""), id: "lsb-" + k, title: v.tip }, txt); }));
+}
+setInterval(() => {
+  for (const [k] of LSB) {
+    const b = document.getElementById("lsb-" + k); if (!b) continue;
+    const v = liveStatusView(k), cls = "lsb" + (v.cls ? " " + v.cls : "");
+    if (b.className !== cls) b.className = cls;
+    if (b.title !== v.tip) b.title = v.tip;
+  }
+}, 1000);
 function liveVideoSync() {
   const slot = document.getElementById("liveVideoSlot");
   // demo: a grey place holder, or a real player with &video=<embed address> (for testing)
@@ -1502,6 +1542,7 @@ function liveDetails(L, V, ended) {
       liveMeterEl("video"), liveMeterEl("audio"),
       el("div", { class: "lmsrc", title: "Both bars are the sound of the public streams as AC Central plays them" }, "AC Central"))));
   // with the video the counts sit right under it, on the left (Russ, 2026-12-20: "Move the stats under the video, align to the left side, both PC and mobile")
+  if (video) out.push(liveStatusBlocks());   // AC Central / Video audio / Streaming audio (Russ, 2026-12-20)
   if (video && counts) { counts.classList.add("countsbelow"); out.push(counts); }
   if (hy.length) out.push(ended ? null : el("div", { class: "sub lbl" }, "Hymns:"),   // was "Hymns so far:" (Russ, 2026-11-26)
     // under step 7 one column, oldest first, "Hymns of Zion - #291 - O For a Thousand Tongues" (Russ, 2026-11-19)
