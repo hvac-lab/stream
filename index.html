@@ -190,14 +190,23 @@
   /* the bar is as tall as the video (Russ, 2026-12-17: "I want the bar to match the highth of the video window"); the dB
      reading hangs below it, in the row's bottom margin */
   .live .livemeter .lmdb { position: absolute; top: 100%; left: 8px; transform: translateX(-50%); margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .live .livevidrow:has(.livemeter) { margin-bottom: 20px; }
+  .live .livevidrow:has(.livemeter) { margin-bottom: 38px; }
+  /* "AC Central" under both bars = where the two sounds are read (Russ, 2026-12-20: "Put AC Central under the bars"),
+     centered between the two bars, in the row's bottom margin under the dB numbers */
+  .live .livevidwrap { position: relative; }
+  .live .livevidwrap .lmsrc { position: absolute; top: calc(100% + 19px); right: 56px; transform: translateX(50%); font-size: 11px;
+    font-weight: 600; color: var(--muted); white-space: nowrap; }
   .live .livemeter.silent .lmdb { color: #d9472b; font-weight: 700; }
   #liveVideo { position: absolute; z-index: 5; border-radius: 8px; overflow: hidden; background: #000; }
   #liveVideo iframe { width: 100%; height: 100%; border: 0; display: block; }
   /* our own sound button, top right of the player, so the sound can be turned OFF again too (Russ, 2026-11-26: "there is
      an option to unmute, but not a button to mute again"); Vimeo's own controls are off since 2026-11-29 (controls=0) */
-  #liveVideo .lvsound { position: absolute; right: 8px; top: 8px; padding: 2px 10px; font-size: 15px; line-height: 1.4;
-    background: rgba(0,0,0,.6); color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; cursor: pointer; }
+  /* since 2026-12-20 the badge of the PUBLIC video's picture in its place (Russ: "Remove the Unmute button the video,
+     replace it with green red Video Live / Frozen / Black"); the speaker icon above the Video audio bar mutes / unmutes */
+  #liveVideo .lvbadge { position: absolute; right: 8px; top: 8px; padding: 2px 10px; font-size: 14px; font-weight: 700; line-height: 1.4;
+    color: #fff; border-radius: 6px; background: #8a8a8a; pointer-events: auto; }
+  #liveVideo .lvbadge.live { background: #2e9d4f; }
+  #liveVideo .lvbadge.bad { background: #d9472b; }
   .live .livehead { text-align: right; line-height: 1.35; }
   .live .livehead #liveDur { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
   @media (max-width: 560px) { .live .hymncols { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
@@ -536,6 +545,26 @@ window.addEventListener("message", (e) => {
   if (d && (d.method === "getMuted" || d.method === "setMuted") && typeof d.value === "boolean") { LV.muted = d.value; liveVideoLabel(); }
 });
 setInterval(() => { if (LV.frame) lvSend("getMuted"); }, 2000);
+// the public video's picture, read by the church PC like a viewer (analyze\public_levels.py, 1 frame a second):
+// stream_meta 'levels'.video.picture {state live|frozen|black, brightness, motion, at}; on Dec 20 AM only, from
+// stream_meta 'picture' (a reader started by hand while the morning's level reader ran the older code)
+function livePicture() {
+  const cands = [state.levels?.video?.picture, state.picture?.video?.picture].filter(p => p && p.at);
+  cands.sort((a, b) => new Date(b.at) - new Date(a.at));
+  const p = cands[0];
+  return p && Date.now() - new Date(p.at).getTime() <= 60000 ? p : null;
+}
+function liveVideoBadge() {
+  if (!LV.badge) return;
+  const p = demo ? { state: "live", brightness: 122, motion: 0.8 } : livePicture();
+  const txt = !p ? "Video ?" : p.state === "live" ? "Video Live" : p.state === "black" ? "Video Black" : "Video Frozen";
+  const cls = "lvbadge" + (!p ? "" : p.state === "live" ? " live" : " bad");
+  if (LV.badge.textContent !== txt) LV.badge.textContent = txt;
+  if (LV.badge.className !== cls) LV.badge.className = cls;
+  LV.badge.title = !p ? "No fresh reading of the public video picture (the church PC watches the stream AC Central shows, once a second)"
+    : `The public video as AC Central shows it, read by the church PC: brightness ${p.brightness}, motion ${p.motion ?? "-"} (black under 16; frozen = no change for 30 s)`;
+}
+setInterval(liveVideoBadge, 1000);
 function liveVideoSync() {
   const slot = document.getElementById("liveVideoSlot");
   // demo: a grey place holder, or a real player with &video=<embed address> (for testing)
@@ -549,8 +578,9 @@ function liveVideoSync() {
     liveVideoDrop();
     LV.key = key;
     LV.frame = el("iframe", { src: liveVideoSrc(src), allow: "autoplay; fullscreen; picture-in-picture", allowfullscreen: "", title: "Live video", referrerpolicy: "strict-origin-when-cross-origin" });
-    LV.btn = el("button", { class: "lvsound", title: "Turn the sound on", onclick: liveVideoSound }, "🔇 Unmute");
-    LV.box = el("div", { id: "liveVideo" }, LV.frame, LV.btn);   // the button on every player since 2026-11-26
+    LV.badge = el("div", { class: "lvbadge" }, "Video ?");   // was the Unmute button (2026-11-26 .. 2026-12-20)
+    LV.box = el("div", { id: "liveVideo" }, LV.frame, LV.badge);
+    liveVideoBadge();
     document.body.append(LV.box);
   }
   LV.goneAt = null;
@@ -849,6 +879,7 @@ async function load() {
   state.mixer = m.mixer || null;   // Sanctuary mixer plan + results (Invoke-MixerSchedule.ps1, 2026-11-15)
   state.live = m.live || null;     // live speaker / hymn (Watch-Live.ps1 + analyze\live.py, 2026-11-15)
   state.levels = m.levels || null; // the public streams' sound level (Watch-Levels.ps1 + analyze\public_levels.py, 2026-12-20)
+  state.picture = m.picture || null; // the public video's picture, Dec 20 AM only (see livePicture)
   liveMeterFeed(state.live);       // the live level bars' numbers (2026-12-17; public streams first since 2026-12-20)
   state.comm = m.communication || null;   // standing parts of the weekly email (config\communication.json, 2026-11-22)
   state.cal = m.calendar || null;         // the church Google Calendar, read hourly by the PC (Update-Calendar.ps1)
@@ -1458,7 +1489,8 @@ function liveDetails(L, V, ended) {
     el("div", { class: "livevidwrap" },
       el("div", { class: "livevideo", id: "liveVideoSlot", "data-src": L.video, "data-run": L.run_key || "" },
         demo && !params.get("video") ? el("span", {}, "Live video") : null),
-      liveMeterEl("video"), liveMeterEl("audio")),
+      liveMeterEl("video"), liveMeterEl("audio"),
+      el("div", { class: "lmsrc", title: "Both bars are the sound of the public streams as AC Central plays them" }, "AC Central")),
     counts));
   if (hy.length) out.push(ended ? null : el("div", { class: "sub lbl" }, "Hymns:"),   // was "Hymns so far:" (Russ, 2026-11-26)
     // under step 7 one column, oldest first, "Hymns of Zion - #291 - O For a Thousand Tongues" (Russ, 2026-11-19)
