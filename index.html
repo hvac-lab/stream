@@ -194,11 +194,7 @@
   /* on a phone the counts wrap under the video: leave room for the dB numbers and "AC Central" that hang below the bars
      (Russ, 2026-12-20: "On mobile, the stats are overlapping the AC Central under the bars"); row gap only, the side gap stays */
   .live .livevidrow:has(.livemeter) { row-gap: 46px; }
-  .live table.counts.countsmob { display: none; margin-top: 12px; }
-  @media (max-width: 700px) {
-    .live .livevidrow > table.counts { display: none; }
-    .live table.counts.countsmob { display: table; }
-  }
+  .live table.counts.countsbelow { margin-top: 12px; }
   /* "AC Central" under both bars = where the two sounds are read (Russ, 2026-12-20: "Put AC Central under the bars"),
      centered between the two bars, in the row's bottom margin under the dB numbers */
   .live .livevidwrap { position: relative; }
@@ -1498,17 +1494,16 @@ function liveDetails(L, V, ended) {
       el("div", { class: "livevideo", id: "liveVideoSlot", "data-src": L.video, "data-run": L.run_key || "" },
         demo && !params.get("video") ? el("span", {}, "Live video") : null),
       liveMeterEl("video"), liveMeterEl("audio"),
-      el("div", { class: "lmsrc", title: "Both bars are the sound of the public streams as AC Central plays them" }, "AC Central")),
-    counts));
+      el("div", { class: "lmsrc", title: "Both bars are the sound of the public streams as AC Central plays them" }, "AC Central"))));
   if (hy.length) out.push(ended ? null : el("div", { class: "sub lbl" }, "Hymns:"),   // was "Hymns so far:" (Russ, 2026-11-26)
     // under step 7 one column, oldest first, "Hymns of Zion - #291 - O For a Thousand Tongues" (Russ, 2026-11-19)
     ended ? el("div", { class: "hymnlist" }, ...hy.map(h => el("div", {}, [bookName(h), `#${h.number}`, h.title].filter(Boolean).join(" - "))))
       // the live card: one column too, with the time first (Russ, 2026-11-22: "12:22 - #432 Sound the Battle Cry, make
       // it in a single column, format like this Tabernacle Hymns - #99 - The Solid Rock")
       : el("div", { class: "hymnlist" }, ...hy.map(h => el("div", {}, [h.time, bookName(h), `#${h.number}`, h.title].filter(Boolean).join(" - ")))));
-  // on a phone the counts go under the hymns instead of next to the video (Russ, 2026-12-20: "For mobile, can you put it
-  // under the hymns"); a copy, shown only on narrow screens (CSS .countsmob)
-  if (video && counts) { const c = counts.cloneNode(true); c.classList.add("countsmob"); out.push(c); }
+  // with the video the counts go under the hymns, bottom right of the card (Russ, 2026-12-20: "For mobile, can you put it
+  // under the hymns", then "do the same for the computer version, counts under hymns")
+  if (video && counts) { counts.classList.add("countsbelow"); out.push(counts); }
   return out;
 }
 
