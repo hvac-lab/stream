@@ -213,7 +213,7 @@
   #liveVideo .lvbadge.bad { background: #d9472b; }
   /* the three status blocks under the video, same look as the badge, all the same size (Russ, 2026-12-20) */
   .live .lsblocks { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 0 10px; }
-  .live .lsb { box-sizing: border-box; width: 285px; padding: 2px 10px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 14px; font-weight: 700; line-height: 1.4;
+  .live .lsb { box-sizing: border-box; width: 260px; padding: 2px 10px; display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 14px; font-weight: 700; line-height: 1.4;
     color: #fff; border-radius: 6px; background: #8a8a8a; cursor: default; }
   .live .lsb.ok { background: #2e9d4f; }
   .live .lsb.bad { background: #d9472b; }
@@ -603,25 +603,27 @@ function liveStatusView(k) {
 // it; the picture state stays on the badge on the video
 function liveStatusBlocks() {
   return el("div", { class: "lsblocks" }, el("div", { class: "sub lbl", style: "font-weight:700; margin-top:0" }, "AC Central:"),   // bold (Russ: "Bold AC Central")
-    ...LSB.filter(([k]) => k !== "ac").map(([k, txt]) => { const v = liveStatusView(k); return el("div", { class: "lsb" + (v.cls ? " " + v.cls : ""), id: "lsb-" + k, title: v.tip }, lsbText(k, txt)); }));
+    ...LSB.filter(([k]) => k !== "ac").map(([k, txt]) => { const v = liveStatusView(k), [l, r] = lsbText(k, txt);
+      return el("div", { class: "lsb" + (v.cls ? " " + v.cls : ""), id: "lsb-" + k, title: v.tip }, el("span", { class: "l" }, l), el("span", { class: "r" }, r)); }));
 }
-// "Video audio - -44 dB" (Russ 13:23: "Add the -44 dB after each"): the same number as the bar shows, or "no data"
+// the state, the name, and on the right the same dB number as the bar shows (Russ 13:23-13:26: "Add the -44 dB after
+// each", '"Live: Video audio - -44 dB" align to the right', '"Live: Video audio  -44 dB"'): [left text, right text]
 function lsbText(k, txt) {
   const LM = LMS[k];
-  // then (Russ 13:25: '"Live: Video audio - -44 dB" align to the right'): the state first, the text right-aligned
-  if (demo) return `Live: ${txt} - ${Math.round(LM?.shown ?? -40)} dB`;
+  if (demo) return [`Live: ${txt}`, `${Math.round(LM?.shown ?? -40)} dB`];
   const cls = liveStatusView(k).cls;
-  if (!(LM && LM.shown != null && LM.view && LM.view.cls !== "stale" && cls)) return `No data: ${txt}`;
-  return `${cls === "bad" ? "No sound" : "Live"}: ${txt} - ${Math.round(LM.shown)} dB`;
+  if (!(LM && LM.shown != null && LM.view && LM.view.cls !== "stale" && cls)) return [`No data: ${txt}`, ""];
+  return [`${cls === "bad" ? "No sound" : "Live"}: ${txt}`, `${Math.round(LM.shown)} dB`];
 }
 setInterval(() => {
-  for (const [k] of LSB) {
-    const b = document.getElementById("lsb-" + k); if (!b) continue;
+  for (const [k, txt] of LSB) {
+    const b = document.getElementById("lsb-" + k); if (!b || b.children.length < 2) continue;
     const v = liveStatusView(k), cls = "lsb" + (v.cls ? " " + v.cls : "");
     if (b.className !== cls) b.className = cls;
     if (b.title !== v.tip) b.title = v.tip;
-    const txt = lsbText(k, (LSB.find(x => x[0] === k) || [])[1]);
-    if (b.textContent !== txt) b.textContent = txt;
+    const [l, r] = lsbText(k, txt);
+    if (b.children[0].textContent !== l) b.children[0].textContent = l;
+    if (b.children[1].textContent !== r) b.children[1].textContent = r;
   }
 }, 1000);
 function liveVideoSync() {
