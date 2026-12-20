@@ -557,12 +557,12 @@ function livePicture() {
 function liveVideoBadge() {
   if (!LV.badge) return;
   const p = demo ? { state: "live", brightness: 122, motion: 0.8 } : livePicture();
-  const txt = !p ? "Video ?" : p.state === "live" ? "Video Live" : p.state === "black" ? "Video Black" : "Video Frozen";
+  const txt = !p ? "AC Central ?" : p.state === "live" ? "AC Central Live" : p.state === "black" ? "AC Central Black" : "AC Central Frozen";   // (Russ, 2026-12-20: "This means that the video is working on AC Central")
   const cls = "lvbadge" + (!p ? "" : p.state === "live" ? " live" : " bad");
   if (LV.badge.textContent !== txt) LV.badge.textContent = txt;
   if (LV.badge.className !== cls) LV.badge.className = cls;
-  LV.badge.title = !p ? "No fresh reading of the public video picture (the church PC watches the stream AC Central shows, once a second)"
-    : `The public video as AC Central shows it, read by the church PC: brightness ${p.brightness}, motion ${p.motion ?? "-"} (black under 16; frozen = no change for 30 s)`;
+  LV.badge.title = !p ? "No fresh reading of the video as AC Central shows it (the church PC watches the public stream once a second)"
+    : `The video as AC Central shows it to the public, checked by the church PC once a second: brightness ${p.brightness}, motion ${p.motion ?? "-"} (black under 16; frozen = no change for 30 s)`;
 }
 setInterval(liveVideoBadge, 1000);
 function liveVideoSync() {
@@ -578,7 +578,7 @@ function liveVideoSync() {
     liveVideoDrop();
     LV.key = key;
     LV.frame = el("iframe", { src: liveVideoSrc(src), allow: "autoplay; fullscreen; picture-in-picture", allowfullscreen: "", title: "Live video", referrerpolicy: "strict-origin-when-cross-origin" });
-    LV.badge = el("div", { class: "lvbadge" }, "Video ?");   // was the Unmute button (2026-11-26 .. 2026-12-20)
+    LV.badge = el("div", { class: "lvbadge" }, "AC Central ?");   // was the Unmute button (2026-11-26 .. 2026-12-20)
     LV.box = el("div", { id: "liveVideo" }, LV.frame, LV.badge);
     liveVideoBadge();
     document.body.append(LV.box);
