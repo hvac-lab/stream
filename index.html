@@ -177,7 +177,7 @@
   .live .livevidwrap .livevideo { flex: 1 1 auto; width: auto; min-width: 0; }
   .live .livemeter { position: relative; display: flex; flex-direction: column; align-items: flex-start; width: 40px; font-size: 11px; color: var(--muted); }
   /* "Streaming audio" up the right side of the bar (Russ, 2026-12-17: "it should be labled streaming audio somehow") */
-  .live .livemeter .lmlab { position: absolute; left: 17px; top: 22px; bottom: 0; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center;
+  .live .livemeter .lmlab { position: absolute; left: 17px; top: 22px; bottom: 0; writing-mode: vertical-rl; transform: rotate(180deg); text-align: start;
     font-size: 12px; font-weight: 600; color: var(--ink-2); white-space: nowrap; line-height: 1; }
   /* the label is the radio audio's own Mute / Unmute (Russ, 2026-12-17: "Change to Streaming audio - mute/unmute so I can hear it") */
   .live .livemeter button.lmlab { background: none; border: 0; padding: 0; margin: 0; font-family: inherit; cursor: pointer; color: #1f6fd1; }
@@ -519,7 +519,7 @@ function liveVideoLabel() {
   // the video bar's icon and label follow the player's sound too (2026-12-20)
   lmIconSet("video");
   const vb = document.querySelector("#liveMeterVideo .lmlab");
-  if (vb && vb.textContent !== lmVideoText()) { vb.textContent = lmVideoText(); vb.className = "lmlab" + (!LV.muted ? " on" : ""); }
+  if (vb) { vb.className = "lmlab" + (!LV.muted ? " on" : ""); vb.title = LV.muted ? "Turn the video's sound on" : "Turn the video's sound off"; }
   if (!LV.btn) return;
   LV.btn.textContent = LV.muted ? "🔇 Unmute" : "🔊 Mute";
   LV.btn.title = LV.muted ? "Turn the sound on" : "Turn the sound off";
@@ -629,14 +629,15 @@ function lmIconSet(kind) {
   b.title = (on ? "Mute " : "Unmute ") + what; b.setAttribute("aria-label", b.title);
   b.innerHTML = speakerSvg(on);
 }
-const lmVideoText = () => LV.muted ? "Video stream - Muted · Unmute" : "Video stream - Playing · Mute";
+// the labels are just the names; the speaker icons show muted / playing (Russ, 2026-12-20: "Remove the words muted -
+// unmute. Don't center the words, they should align to the bottom")
 function liveMeterEl(kind = "audio") {
   // drawn as the last tick left it (the card is rebuilt every 5 s; a fresh grey bar would flicker)
   const v = LMS[kind].view || { cls: "stale", cover: 100, peak: 0, text: "…" };
   const label = kind === "audio"
     ? el("button", { class: "lmlab" + (LA.on ? " on" : ""), title: LA.on ? "Stop listening to the radio audio" : "Listen to the radio audio as the public hears it (live, so a little ahead of the bar and the video)", onclick: liveAudioToggle },
-        LA.on ? "Streaming audio - Playing · Mute" : "Streaming audio - Muted · Unmute")
-    : el("button", { class: "lmlab" + (!LV.muted ? " on" : ""), title: LV.muted ? "Turn the video's sound on" : "Turn the video's sound off", onclick: liveVideoSound }, lmVideoText());
+        "Streaming audio")
+    : el("button", { class: "lmlab" + (!LV.muted ? " on" : ""), title: LV.muted ? "Turn the video's sound on" : "Turn the video's sound off", onclick: liveVideoSound }, "Video stream");
   const tip = kind === "audio"
     ? "Live sound level of the radio audio Rocket Broadcaster sends (from its recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut."
     : "Live sound level of the video stream OBS sends to AC Central / Vimeo (from OBS's recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut.";
@@ -703,7 +704,7 @@ function liveAudioLabel() {
   const b = document.querySelector("#liveMeter .lmlab");
   if (!b) return;
   b.className = "lmlab" + (LA.on ? " on" : "");
-  b.textContent = LA.on ? "Streaming audio - Playing · Mute" : "Streaming audio - Muted · Unmute";
+  b.title = LA.on ? "Stop listening to the radio audio" : "Listen to the radio audio as the public hears it (live, so a little ahead of the bar and the video)";
 }
 function liveAudioToggle() {
   if (LA.on) {
