@@ -162,7 +162,7 @@
   /* the live video: about twice the counts table (Russ, 2026-11-22); the player is #liveVideo on <body>, over the slot */
   .live .livevideo { width: min(384px, 100%); aspect-ratio: 16 / 9; margin: 12px 0 4px; border-radius: 8px; background: #000;
     display: flex; align-items: center; justify-content: center; color: #bbb; font-size: 14px; }
-  .live .livevidrow { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px 18px; flex-wrap: wrap; margin: 12px 0 4px; }
+  .live .livevidrow { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px 10px; flex-wrap: wrap; margin: 12px 0 4px; }
   .live .livevidrow .livevideo { margin: 0; }
   .live .livevidrow table.counts { margin-left: auto; }
   /* the live level bar right of the video (Russ, 2026-12-17: "To the right of the video, add a Live level bar, bouncing
@@ -191,6 +191,14 @@
      reading hangs below it, in the row's bottom margin */
   .live .livemeter .lmdb { position: absolute; top: 100%; left: 8px; transform: translateX(-50%); margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .live .livevidrow:has(.livemeter) { margin-bottom: 38px; }
+  /* on a phone the counts wrap under the video: leave room for the dB numbers and "AC Central" that hang below the bars
+     (Russ, 2026-12-20: "On mobile, the stats are overlapping the AC Central under the bars"); row gap only, the side gap stays */
+  .live .livevidrow:has(.livemeter) { row-gap: 46px; }
+  .live table.counts.countsmob { display: none; margin-top: 12px; }
+  @media (max-width: 700px) {
+    .live .livevidrow > table.counts { display: none; }
+    .live table.counts.countsmob { display: table; }
+  }
   /* "AC Central" under both bars = where the two sounds are read (Russ, 2026-12-20: "Put AC Central under the bars"),
      centered between the two bars, in the row's bottom margin under the dB numbers */
   .live .livevidwrap { position: relative; }
@@ -1498,6 +1506,9 @@ function liveDetails(L, V, ended) {
       // the live card: one column too, with the time first (Russ, 2026-11-22: "12:22 - #432 Sound the Battle Cry, make
       // it in a single column, format like this Tabernacle Hymns - #99 - The Solid Rock")
       : el("div", { class: "hymnlist" }, ...hy.map(h => el("div", {}, [h.time, bookName(h), `#${h.number}`, h.title].filter(Boolean).join(" - ")))));
+  // on a phone the counts go under the hymns instead of next to the video (Russ, 2026-12-20: "For mobile, can you put it
+  // under the hymns"); a copy, shown only on narrow screens (CSS .countsmob)
+  if (video && counts) { const c = counts.cloneNode(true); c.classList.add("countsmob"); out.push(c); }
   return out;
 }
 
