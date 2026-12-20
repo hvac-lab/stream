@@ -213,7 +213,7 @@
   #liveVideo .lvbadge.bad { background: #d9472b; }
   /* the three status blocks under the video, same look as the badge, all the same size (Russ, 2026-12-20) */
   .live .lsblocks { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 0 10px; }
-  .live .lsb { box-sizing: border-box; width: 215px; padding: 2px 0; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 14px; font-weight: 700; line-height: 1.4;
+  .live .lsb { box-sizing: border-box; width: 285px; padding: 2px 10px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 14px; font-weight: 700; line-height: 1.4;
     color: #fff; border-radius: 6px; background: #8a8a8a; cursor: default; }
   .live .lsb.ok { background: #2e9d4f; }
   .live .lsb.bad { background: #d9472b; }
@@ -608,8 +608,11 @@ function liveStatusBlocks() {
 // "Video audio - -44 dB" (Russ 13:23: "Add the -44 dB after each"): the same number as the bar shows, or "no data"
 function lsbText(k, txt) {
   const LM = LMS[k];
-  if (demo) return `${txt} - ${Math.round(LM?.shown ?? -40)} dB`;
-  return LM && LM.shown != null && LM.view && LM.view.cls !== "stale" && liveStatusView(k).cls ?`${txt} - ${Math.round(LM.shown)} dB` : `${txt} - no data`;
+  // then (Russ 13:25: '"Live: Video audio - -44 dB" align to the right'): the state first, the text right-aligned
+  if (demo) return `Live: ${txt} - ${Math.round(LM?.shown ?? -40)} dB`;
+  const cls = liveStatusView(k).cls;
+  if (!(LM && LM.shown != null && LM.view && LM.view.cls !== "stale" && cls)) return `No data: ${txt}`;
+  return `${cls === "bad" ? "No sound" : "Live"}: ${txt} - ${Math.round(LM.shown)} dB`;
 }
 setInterval(() => {
   for (const [k] of LSB) {
