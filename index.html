@@ -636,8 +636,8 @@ function liveMeterEl(kind = "audio") {
   const v = LMS[kind].view || { cls: "stale", cover: 100, peak: 0, text: "…" };
   const label = kind === "audio"
     ? el("button", { class: "lmlab" + (LA.on ? " on" : ""), title: LA.on ? "Stop listening to the radio audio" : "Listen to the radio audio as the public hears it (live, so a little ahead of the bar and the video)", onclick: liveAudioToggle },
-        "Streaming audio")
-    : el("button", { class: "lmlab" + (!LV.muted ? " on" : ""), title: LV.muted ? "Turn the video's sound on" : "Turn the video's sound off", onclick: liveVideoSound }, "Video stream");
+        "Audio")
+    : el("button", { class: "lmlab" + (!LV.muted ? " on" : ""), title: LV.muted ? "Turn the video's sound on" : "Turn the video's sound off", onclick: liveVideoSound }, "Video");   // just "Video" / "Audio" (Russ, 2026-12-20)
   const tip = kind === "audio"
     ? "Live sound level of the radio audio Rocket Broadcaster sends (from its recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut."
     : "Live sound level of the video stream OBS sends to AC Central / Vimeo (from OBS's recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut.";
