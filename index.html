@@ -593,10 +593,45 @@ setInterval(liveClockTick, 1000);
 const LMS = { audio: { q: [], lastAt: null, offset: null, peak: -99, peakAt: 0 }, video: { q: [], lastAt: null, offset: null, peak: -99, peakAt: 0 } };
 const LM_KINDS = { audio: { id: "liveMeter", levels: "levels", at: "audioAt" }, video: { id: "liveMeterVideo", levels: "videoLevels", at: "videoAudioAt" } };
 const LM_LO = -72, LM_HI = -18;   // bottom and top of the bar, dBFS
-function liveMeterFeed(L) { for (const k of Object.keys(LM_KINDS)) liveMeterFeedOne(L, k); }
+// Since 2026-12-20 (Russ: "Is the bars the audio on the internet, what the end user is hearing. My goal is to verify that
+// the audio is working on the internet on ac central") both bars come from stream_meta 'levels' = the PUBLIC streams as
+// a listener hears them (scripts\Watch-Levels.ps1 -> analyze\public_levels.py: the Radio Mast stream and the Vimeo
+// live event's HLS). The PC's own recordings ('live'.levels / videoLevels) only stand in when 'levels' is missing or
+// older than 60 s; the dB number then says "(PC)".
+function publicLevels(L) {
+  const P = state.levels;
+  if (!P || !P.active || !P.at || Date.now() - new Date(P.at).getTime() > 60000) return null;
+  if (L && L.run_key && P.run_key && P.run_key !== L.run_key) return null;
+  return P;
+}
+// the live card's counts without the church PC's own listening: while public_levels.py plays the radio stream it is one
+// Radio Mast listener, so Audio "Current" (and the Total) count one less. Vimeo's viewer count did not go up for its
+// HLS reads (2026-12-20 test, as with page players on 2026-11-22), so Video is left as Vimeo reports it.
+function watchingNow(L) {
+  const V = state.watching;
+  if (!(V && V.active && V.run_key === L.run_key)) return null;
+  const P = publicLevels(L);
+  if (!P || !P.audio || !V.audio) return V;
+  const audio = { ...V.audio, current: Math.max(0, (Number(V.audio.current) || 0) - 1) };
+  const total = V.total ? { ...V.total, current: Math.max(0, (Number(V.video?.current) || 0) + audio.current) } : V.total;
+  return { ...V, audio, total };
+}
+function liveMeterFeed(L) {
+  const P = publicLevels(L);
+  for (const k of Object.keys(LM_KINDS)) {
+    const pub = P && P[k] && Array.isArray(P[k].levels) && P[k].levels.length ? P[k] : null;
+    const src = pub ? "public" : "pc";
+    const LM = LMS[k];
+    if (LM.src && LM.src !== src) Object.assign(LM, { q: [], lastAt: null, offset: null });   // other clock: start over
+    LM.src = src;
+    LM.pcNote = pub ? "" : " (PC)";
+    if (pub) liveMeterFeedOne({ active: true, lv: pub.levels, at: pub.at, levelsStep: 0.1 }, k);
+    else if (L) { const K = LM_KINDS[k]; liveMeterFeedOne({ active: L.active, lv: L[K.levels], at: L[K.at], levelsStep: L.levelsStep }, k); }
+  }
+}
 function liveMeterFeedOne(L, kind) {
-  const LM = LMS[kind], K = LM_KINDS[kind];
-  const lv = L && L[K.levels], at = L && L[K.at];
+  const LM = LMS[kind];
+  const lv = L && L.lv, at = L && L.at;
   if (!L || !L.active || !Array.isArray(lv) || !lv.length || !at || at === LM.lastAt) return;
   LM.lastAt = at;
   const step = (Number(L.levelsStep) || 0.1) * 1000, end = new Date(at).getTime(), n = lv.length;
@@ -639,8 +674,8 @@ function liveMeterEl(kind = "audio") {
         "Streaming audio")
     : el("button", { class: "lmlab" + (!LV.muted ? " on" : ""), title: LV.muted ? "Turn the video's sound on" : "Turn the video's sound off", onclick: liveVideoSound }, "Video audio");   // "Video audio" / "Streaming audio" (Russ, 2026-12-20)
   const tip = kind === "audio"
-    ? "Live sound level of the radio audio Rocket Broadcaster sends (from its recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut."
-    : "Live sound level of the video stream OBS sends to AC Central / Vimeo (from OBS's recording on the church PC), shown about 20 s behind, like the video. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = the input is cut.";
+    ? "Live sound level of the public radio audio stream (Radio Mast) as a listener on AC Central hears it, played by the church PC; about 20 s behind. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = nothing coming through. \u201c(PC)\u201d after the number = the public stream could not be read, so this is Rocket Broadcaster\u2019s own recording."
+    : "Live sound level of the public video stream (the Vimeo live event AC Central shows) as a viewer hears it, played by the church PC; about 20 s behind. Green = sound; a quiet room sits low; red \u201cNo sound\u201d = nothing coming through. \u201c(PC)\u201d after the number = the public stream could not be read, so this is OBS\u2019s own recording.";
   return el("div", { class: "livemeter " + v.cls, id: LM_KINDS[kind].id, title: tip },
     lmIcon(kind),
     el("div", { class: "lmbar" }, el("div", { class: "lmcover", style: `height:${v.cover}%` }), el("div", { class: "lmpeak", style: `bottom:calc(${v.peak}% - 2px)` })),
@@ -675,7 +710,7 @@ function liveMeterTickOne(kind) {
   else {
     // the peak mark holds 1.5 s, then falls
     if (db >= LM.peak || Date.now() - LM.peakAt > 1500) { LM.peak = db; LM.peakAt = Date.now(); }
-    v = { cls: silent ? "silent" : "", cover: 100 - pct(db), peak: pct(LM.peak), text: (silent ? "No sound" : `${Math.round(db)} dB`) + (LM.pcNote || "") };
+    v = { cls: silent ? "silent" : "", cover: 100 - pct(db), peak: pct(LM.peak), text: (silent ? "No sound" : `${Math.round(db)} dB`) + (demo ? "" : (LM.pcNote || "")) };
   }
   LM.view = v;
   m.className = "livemeter " + v.cls;
@@ -801,7 +836,8 @@ async function load() {
   state.pcSeen = m.pc?.last_seen ? new Date(m.pc.last_seen) : null;
   state.mixer = m.mixer || null;   // Sanctuary mixer plan + results (Invoke-MixerSchedule.ps1, 2026-11-15)
   state.live = m.live || null;     // live speaker / hymn (Watch-Live.ps1 + analyze\live.py, 2026-11-15)
-  liveMeterFeed(state.live);       // the live level bar's numbers (2026-12-17)
+  state.levels = m.levels || null; // the public streams' sound level (Watch-Levels.ps1 + analyze\public_levels.py, 2026-12-20)
+  liveMeterFeed(state.live);       // the live level bars' numbers (2026-12-17; public streams first since 2026-12-20)
   state.comm = m.communication || null;   // standing parts of the weekly email (config\communication.json, 2026-11-22)
   state.cal = m.calendar || null;         // the church Google Calendar, read hourly by the PC (Update-Calendar.ps1)
   state.emailDocs = m.emaildocs || null;  // the weekly email's Google Doc per Sunday (Update-EmailDoc.ps1, 2026-12-06)
@@ -1246,8 +1282,7 @@ function liveCard() {
   const la = L.lastAnnounced;
   if (la && la.number && L.state !== "singing" && !hy.some(h => String(h.number) === String(la.number) && h.time >= la.time))
     card.append(el("div", { class: "sub" }, `Announced at ${la.time}: #${la.number} ${la.title || ""}${la.hymnal ? " · " + bookName(la) : ""}`));
-  const V = state.watching;
-  card.append(...liveDetails(L, V && V.active && V.run_key === L.run_key ? V : null, false));
+  card.append(...liveDetails(L, watchingNow(L), false));
   return card;
 }
 
