@@ -3076,7 +3076,14 @@ function renderStats() {
   const since = state.frame === "all" && sermons.length ? ` (since ${fmtDate(dateOnly(sermons.reduce((a, s) => s.sermon_date < a ? s.sermon_date : a, sermons[0].sermon_date)))})` : "";
   // the dates of the chosen frame, editable; "All years" starts at the first entry this page has
   const firstSermon = state.sermons.reduce((a, s) => !a || s.sermon_date < a ? s.sermon_date : a, "");
-  const { from, to } = frameRange(String(view === "hymn" ? firstHymn : firstSermon).slice(0, 10));
+  let { from, to } = frameRange(String(view === "hymn" ? firstHymn : firstSermon).slice(0, 10));
+  // Hymns tab with a preset (2026 / Past 12 months / All years): From/To show the first and last service that has hymns
+  // in it, not Jan 1 and today (Russ, 2026-12-20: "even though we picked 2026, put the actual date range in the from to
+  // below it since it is not all of 2026"); the preset stays on, the counts are the same; typed dates work as before
+  if (view === "hymn" && state.frame !== "custom" && hymns.length) {
+    from = hymns.reduce((a, h) => h.sung_date < a ? h.sung_date : a, hymns[0].sung_date).slice(0, 10);
+    to = hymns.reduce((a, h) => h.sung_date > a ? h.sung_date : a, hymns[0].sung_date).slice(0, 10);
+  }
   const setDates = (f, t) => { state.frame = "custom"; state.frameDates = { from: f, to: t }; store.set("frame", "custom"); store.set("frameDates", state.frameDates); render(); };
   const fromIn = el("input", { type: "date", value: from, onchange: (e) => setDates(e.target.value, to) });
   const toIn = el("input", { type: "date", value: to, onchange: (e) => setDates(from, e.target.value) });
