@@ -177,13 +177,13 @@
   .live .lsrow { display: flex; align-items: center; gap: 8px; }
   /* the moving sound-bars icon inside each block: moves only while green (live) */
   .live .lsb .l { display: inline-flex; align-items: center; gap: 6px; }
-  .live .lsbars svg { width: 16px; height: 16px; display: block; fill: currentColor; }
-  .live .lsbars rect { transform-box: view-box; transform-origin: 8px 14px; transform: scaleY(.35); }
-  .live .lsb.ok .lsbars rect { animation: lsbar 1.4s ease-in-out infinite; animation-delay: var(--t0); }
-  .live .lsb.ok .lsbars rect:nth-child(2) { animation-delay: calc(var(--t0) - .5s); }
-  .live .lsb.ok .lsbars rect:nth-child(3) { animation-delay: calc(var(--t0) - .9s); }
-  @keyframes lsbar { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
-  @media (prefers-reduced-motion: reduce) { .live .lsb.ok .lsbars rect { animation: none; transform: scaleY(.8); } }
+  /* radar ping: a white dot, a ring that grows and fades every 2 s while the block is green (Russ 2026-12-25: "4. Radar ping") */
+  .live .lsbars svg { width: 16px; height: 16px; display: block; overflow: visible; }
+  .live .lsbars .dot { fill: currentColor; }
+  .live .lsbars .ring { fill: none; stroke: currentColor; stroke-width: 2; transform-box: view-box; transform-origin: 8px 8px; opacity: 0; }
+  .live .lsb.ok .lsbars .ring { animation: lsping 2s ease-out infinite; animation-delay: var(--t0); }
+  @keyframes lsping { 0% { transform: scale(.4); opacity: .9; } 100% { transform: scale(1.1); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .live .lsb.ok .lsbars .ring { animation: none; opacity: .6; transform: none; } }
   .live .lsrow .lmicon { width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; color: var(--ink-2); }
   .live .lsrow .lmicon.on { color: #1f6fd1; }
   .live .lsrow .lmicon svg { width: 22px; height: 22px; display: block; }
@@ -621,9 +621,10 @@ function liveStatusBlocks() {
     ...LSB.filter(([k]) => k !== "ac").map(([k, txt]) => { const v = liveStatusView(k), [l, r] = lsbText(k, txt);
       // moving sound bars inside the block (Russ 2026-12-25: icon "#3, inside the block"); the delay is tied to the clock so
       // the card's 5-s rebuild does not restart the movement
-      const t0 = `-${((Date.now() % 1400) / 1000).toFixed(2)}s`;
+      const t0 = `-${((Date.now() % 2000) / 1000).toFixed(2)}s`;
       const bars = el("span", { class: "lsbars", style: `--t0:${t0}` });
-      bars.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="2" width="3" height="12" rx="1"/><rect x="6.5" y="2" width="3" height="12" rx="1"/><rect x="12" y="2" width="3" height="12" rx="1"/></svg>';
+      // radar ping (Russ 2026-12-25: "Change to the 4. Radar ping, inside"; was sound bars)
+      bars.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle class="ring" cx="8" cy="8" r="7"/><circle class="dot" cx="8" cy="8" r="3"/></svg>';
       return el("div", { class: "lsrow" }, el("div", { class: "lsb" + (v.cls ? " " + v.cls : ""), id: "lsb-" + k, title: v.tip }, el("span", { class: "l" }, bars, el("span", { class: "lt" }, l)), el("span", { class: "r" }, r)), lmIcon(k)); }));
 }
 // the state, the name, and on the right the same dB number as the bar shows (Russ 13:23-13:26: "Add the -44 dB after
