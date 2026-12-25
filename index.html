@@ -167,7 +167,7 @@
   .live .livevidrow table.counts { margin-left: auto; }
   /* the live level bar right of the video (Russ, 2026-12-17: "To the right of the video, add a Live level bar, bouncing
      up and down"): the sound Rocket Broadcaster sends, played back 0.1 s at a time (liveMeterTick) */
-  .live .livevidwrap { display: flex; align-items: stretch; gap: 8px; width: min(480px, 100%); }
+  .live .livevidwrap { display: flex; align-items: stretch; gap: 8px; width: min(384px, 100%); }   /* video only since 2026-12-25 (480 with the bars) */
   /* the speaker icon on top of each bar, its top level with the video's (Russ, 2026-12-20: "Add this to the top of the
      sound bars ... This will be used to mute and unmute"); the bar starts 4 px under it */
   .live .livemeter .lmicon { width: 18px; height: 18px; margin: 0 0 4px -1px; padding: 0; border: 0; background: none; cursor: pointer;
@@ -801,7 +801,8 @@ function liveMeterTick() { for (const k of Object.keys(LM_KINDS)) liveMeterTickO
 function liveMeterTickOne(kind) {
   const LM = LMS[kind];
   const m = document.getElementById(LM_KINDS[kind].id);
-  if (!m) return;
+  // the bars are gone (2026-12-25) but the status blocks still use the shown level: keep counting while they are on the page
+  if (!m && !document.getElementById("lsb-" + kind)) return;
   // calm, like a VU meter (Russ, 2026-12-20: "The green bar jumps up and down a lot, which is distracting. Can you slow
   // it down"; taken back at 10:20, put back at 10:28 "Change again"): the target is the average of the last 1 s played,
   // the bar rises a quarter of the way and falls 8% of the way each 0.1 s tick, the peak mark holds 3 s, the dB number
@@ -839,6 +840,7 @@ function liveMeterTickOne(kind) {
     v = { cls: silent ? "silent" : "", cover: 100 - pct(db), peak: pct(LM.peak), text: LM.text + (demo ? "" : (LM.pcNote || "")) };
   }
   LM.view = v;
+  if (!m) return;
   m.className = "livemeter " + v.cls;
   m.querySelector(".lmcover").style.height = `${v.cover}%`;
   m.querySelector(".lmpeak").style.bottom = `calc(${v.peak}% - 2px)`;
@@ -869,7 +871,7 @@ function liveAudioToggle() {
   }
   liveAudioLabel();
 }
-setInterval(() => { if (LA.on && !document.getElementById("liveMeter")) liveAudioToggle(); }, 5000);
+setInterval(() => { if (LA.on && !document.getElementById("liveMeter") && !document.getElementById("lsb-audio")) liveAudioToggle(); }, 5000);
 function linkify(text) {
   const out = document.createDocumentFragment(); let last = 0; const re = /https:\/\/vimeo\.com\/\d+\/[0-9a-z]+/gi; let m;
   while ((m = re.exec(text))) { out.append(text.slice(last, m.index), el("a", { href: m[0], target: "_blank", rel: "noopener" }, m[0])); last = m.index + m[0].length; }
@@ -1586,9 +1588,8 @@ function liveDetails(L, V, ended) {
   if (video) out.push(el("div", { class: "livevidrow" },
     el("div", { class: "livevidwrap" },
       el("div", { class: "livevideo", id: "liveVideoSlot", "data-src": L.video, "data-run": L.run_key || "" },
-        demo && !params.get("video") ? el("span", {}, "Live video") : null),
-      liveMeterEl("video"), liveMeterEl("audio"),
-      el("div", { class: "lmsrc", title: "Both bars are the sound of the public streams as AC Central plays them" }, "AC Central"))));
+        demo && !params.get("video") ? el("span", {}, "Live video") : null))));
+  // the level bars beside the video were removed (Russ, 2026-12-25: "Remove these"); the status blocks under it stay
   // with the video the counts sit right under it, on the left (Russ, 2026-12-20: "Move the stats under the video, align to the left side, both PC and mobile")
   if (video) out.push(liveStatusBlocks());   // AC Central / Video audio / Streaming audio (Russ, 2026-12-20)
   if (video && counts) { counts.classList.add("countsbelow"); out.push(counts); }
