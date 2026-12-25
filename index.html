@@ -173,6 +173,11 @@
   .live .livemeter .lmicon { width: 18px; height: 18px; margin: 0 0 4px -1px; padding: 0; border: 0; background: none; cursor: pointer;
     color: var(--ink-2); display: block; flex: 0 0 auto; }
   .live .livemeter .lmicon.on { color: #1f6fd1; }
+  /* the same speaker icon right after each status block (Russ, 2026-12-25: "Add the speaker icons after the Live: Streaming audio for mute unmute") */
+  .live .lsrow { display: flex; align-items: center; gap: 8px; }
+  .live .lsrow .lmicon { width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; color: var(--ink-2); }
+  .live .lsrow .lmicon.on { color: #1f6fd1; }
+  .live .lsrow .lmicon svg { width: 22px; height: 22px; display: block; }
   .live .livemeter .lmicon svg { width: 18px; height: 18px; display: block; }
   .live .livevidwrap .livevideo { flex: 1 1 auto; width: auto; min-width: 0; }
   .live .livemeter { position: relative; display: flex; flex-direction: column; align-items: flex-start; width: 40px; font-size: 11px; color: var(--muted); }
@@ -605,7 +610,7 @@ function liveStatusView(k) {
 function liveStatusBlocks() {
   return el("div", { class: "lsblocks" }, el("div", { class: "sub lbl", style: "font-weight:700; margin-top:0" }, "AC Central:"),   // bold (Russ: "Bold AC Central")
     ...LSB.filter(([k]) => k !== "ac").map(([k, txt]) => { const v = liveStatusView(k), [l, r] = lsbText(k, txt);
-      return el("div", { class: "lsb" + (v.cls ? " " + v.cls : ""), id: "lsb-" + k, title: v.tip }, el("span", { class: "l" }, l), el("span", { class: "r" }, r)); }));
+      return el("div", { class: "lsrow" }, el("div", { class: "lsb" + (v.cls ? " " + v.cls : ""), id: "lsb-" + k, title: v.tip }, el("span", { class: "l" }, l), el("span", { class: "r" }, r)), lmIcon(k)); }));
 }
 // the state, the name, and on the right the same dB number as the bar shows (Russ 13:23-13:26: "Add the -44 dB after
 // each", '"Live: Video audio - -44 dB" align to the right', '"Live: Video audio  -44 dB"'): [left text, right text]
@@ -750,13 +755,14 @@ function lmIcon(kind) {
   return b;
 }
 function lmIconSet(kind) {
-  const b = document.querySelector(`#${LM_KINDS[kind].id} .lmicon`);
-  if (!b) return;
+  // the icon above the bar and the one after the status block (2026-12-25) stay in step
   const on = kind === "audio" ? LA.on : !LV.muted, what = kind === "audio" ? "the streaming audio" : "the video";
-  if (b.classList.contains("on") === on && b.innerHTML) return;
-  b.className = "lmicon" + (on ? " on" : "");
-  b.title = (on ? "Mute " : "Unmute ") + what; b.setAttribute("aria-label", b.title);
-  b.innerHTML = speakerSvg(on);
+  for (const b of document.querySelectorAll(`#${LM_KINDS[kind].id} .lmicon, #lsb-${kind} + .lmicon`)) {
+    if (b.classList.contains("on") === on && b.innerHTML) continue;
+    b.className = "lmicon" + (on ? " on" : "");
+    b.title = (on ? "Mute " : "Unmute ") + what; b.setAttribute("aria-label", b.title);
+    b.innerHTML = speakerSvg(on);
+  }
 }
 // the labels are just the names; the speaker icons show muted / playing (Russ, 2026-12-20: "Remove the words muted -
 // unmute. Don't center the words, they should align to the bottom")
@@ -943,6 +949,15 @@ async function load() {
   state.live = m.live || null;     // live speaker / hymn (Watch-Live.ps1 + analyze\live.py, 2026-11-15)
   state.levels = m.levels || null; // the public streams' sound level (Watch-Levels.ps1 + analyze\public_levels.py, 2026-12-20)
   state.picture = m.picture || null; // the public video's picture, Dec 20 AM only (see livePicture)
+  // the public VIDEO's sound from its own reader (scripts\Watch-VideoSound.ps1, Dec 25: Vimeo moved the sound to a separate
+  // audio track and the running level reader still read the silent video track); used when fresh and the same run
+  const vs = m.vsound;
+  if (vs && vs.active && vs.video && Array.isArray(vs.video.levels) && vs.video.at && Date.now() - new Date(vs.video.at).getTime() < 60000
+      && state.levels && (!vs.run_key || !state.levels.run_key || vs.run_key === state.levels.run_key)) {
+    const L0 = state.levels;
+    if (!(L0.video && Array.isArray(L0.video.levels) && L0.video.levels.length && new Date(L0.video.at) > new Date(vs.video.at)))
+      state.levels = { ...L0, video: { ...(L0.video || {}), levels: vs.video.levels, at: vs.video.at } };
+  }
   liveMeterFeed(state.live);       // the live level bars' numbers (2026-12-17; public streams first since 2026-12-20)
   state.comm = m.communication || null;   // standing parts of the weekly email (config\communication.json, 2026-11-22)
   state.cal = m.calendar || null;         // the church Google Calendar, read hourly by the PC (Update-Calendar.ps1)
