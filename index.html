@@ -79,7 +79,11 @@
   button.yes.start { background: var(--s1); color: #fff; }
   .confirm.start { border-color: var(--s1); background: var(--band); }
   .confirm.start label.f { display:block; font-size: 13px; color: var(--ink-2); margin: 8px 0 3px; }
-  .confirm.start select, .confirm.start input[type=time] { font-size: 16px; padding: 8px 10px; }
+  .confirm.start select, .confirm.start input[type=time], .confirm.start input[type=date] { font-size: 16px; padding: 8px 10px; }
+  /* "Schedule a service" under "Start a service now" (Russ, 2026-12-25) */
+  .nowbar { flex-wrap: wrap; } .nowbar .startbtns { display:inline-flex; flex-direction:column; align-items:stretch; gap: 6px; }
+  .confirm.start .when2 { display:flex; flex-wrap:wrap; gap: 4px 14px; } .confirm.start .when2 > div { display:flex; flex-direction:column; }
+  .next .mode.sched { color: var(--s1); background: var(--band); } .next .who.sched { color: var(--ink-2); }
   .confirm.start .opts { display:grid; gap: 8px; margin: 4px 0 12px; }
   .confirm.start label.opt { display:flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; background: var(--surface); }
   .confirm.start label.opt.on { border-color: var(--s1); } .confirm.start label.opt input { margin-top: 3px; } .confirm.start label.opt span { font-size: 13px; color: var(--ink-2); display:block; }
@@ -967,7 +971,7 @@ async function load() {
   if (demo) { await demoLoad(); return; }
   const sb = state.sb;
   const cols = "run_key,run_date,service_id,service_name,steps,summary,is_test,updated_at";
-  const [runs, tests, ctl, meta, req, stopReq, startReq] = await Promise.all([
+  const [runs, tests, ctl, meta, req, stopReq, startReq, schedReq] = await Promise.all([
     sb.from("stream_runs").select(cols).eq("is_test", false).order("run_date", { ascending: false }).order("run_key", { ascending: false }).limit(200),
     sb.from("stream_runs").select(cols).eq("is_test", true).order("updated_at", { ascending: false }).limit(10),
     sb.from("stream_control").select("run_key,note,set_by,set_at"),
@@ -975,11 +979,13 @@ async function load() {
     sb.from("stream_requests").select("*").order("id", { ascending: false }).limit(10),
     sb.from("stream_stop_requests").select("*").order("id", { ascending: false }).limit(10),
     sb.from("stream_start_requests").select("*").order("id", { ascending: false }).limit(5),
+    sb.from("stream_start_requests").select("*").eq("status", "pending").not("start_at", "is", null).order("start_at").limit(20),
   ]);
   for (const r of [runs, tests, ctl, meta, req]) if (r.error) throw new Error(r.error.message);
   state.runs = runs.data || []; state.tests = tests.data || []; state.requests = req.data || [];
   state.stops = stopReq.error ? [] : (stopReq.data || []);   // stream_status_6.sql; a missing table just hides the button's history
   state.starts = startReq.error ? null : (startReq.data || []);   // stream_status_13.sql; null = not set up yet (no Start button)
+  state.scheduled = schedReq.error ? null : (schedReq.data || []);   // stream_status_17.sql; null = not set up yet (no Schedule button)
   state.control = new Map((ctl.data || []).map(c => [c.run_key, c]));
   const m = Object.fromEntries((meta.data || []).map(x => [x.key, x.value]));
   state.schedule = m.schedule || null;
@@ -1226,7 +1232,7 @@ function stopControl(run) {
     const cut = sr ? fmtTime(new Date(sr.stop_at)) : svc ? fmtTime(atTime(new Date(), svc.cutoff)) : "the cutoff";
     box.append(el("p", { class: "hint", style: "margin:6px 0 0" }, wf
       ? `Otherwise the PC stops it by itself 5 minutes after the ministers walk off the platform (it watches from ${fmtTime(atTime(new Date(), wf))}), or at ${cut} at the latest.`
-      : sr ? `Otherwise the PC stops it at ${cut}, the time chosen at the start.` : `Otherwise the PC stops it at ${cut}.`));
+      : sr ? (Math.abs(new Date(sr.stop_at) - new Date(sr.start_at || sr.requested_at) - 3 * 3600e3) < 120e3 ? `Otherwise the PC stops it by itself when the ministers walk off and the Sanctuary goes quiet (at ${cut} at the latest).` : `Otherwise the PC stops it at ${cut}, the time chosen at the start.`) : `Otherwise the PC stops it at ${cut}.`));
   }
   if (state.stopMsg && state.stopMsg.key === key) box.append(el("div", { class: "msg " + (state.stopMsg.ok ? "ok" : "bad") }, state.stopMsg.text));
   return box;
@@ -1245,44 +1251,69 @@ async function askStop(key) {
 // (Watch-Requests.ps1) runs Start-Service.ps1 -Service Special, the health check 6 minutes in, and Stop-Service at the
 // stop time; "Service is over" on the run's card stops it earlier. The mixer steps and the walk-off watch are Sunday /
 // scheduled-service things and are not run for it.
-const START_TYPES = [["Funeral", "Funeral"], ["Wedding", "Wedding"], ["Special Event", "Special service or program"], ["Singing", "Singing"], ["Topical", "Topical (Bible study, presentation)"]];
+const START_TYPES = [["Standard", "Standard Church Service"], ["Funeral", "Funeral"], ["Wedding", "Wedding"], ["Special Event", "Special service or program"], ["Singing", "Singing"], ["Topical", "Topical (Bible study, presentation)"]];
 const roundUp5 = (d) => { const r = new Date(d); r.setSeconds(0, 0); r.setMinutes(Math.ceil(r.getMinutes() / 5) * 5); return r; };
 const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 // the test stream (Tests tab "Test the live view", 2026-11-26): a TestSpecial run of today that is still streaming
 // ... or the live-card replay of a past service (TestLive, Test-LiveReplay.ps1): both get the red band on Now
 const testStream = () => state.tests.find(r => ["TestSpecial", "TestLive"].includes(r.service_id) && r.run_date === ymd(new Date()) && overall(r).cls === "running") || null;
 const isTestStream = (run) => !!run && ["TestSpecial", "TestLive"].includes(run.service_id);
+// "Schedule a service" (Russ, 2026-12-25: "under the start service now button, add one to schedule a service. It will
+// need date time. It will be like any other service, that normally last about 1 hour, give or take"): the same request
+// as "Start a service now" with a start time (stream_start_requests.start_at, stream_schedule_start(),
+// supabase\stream_status_17.sql). It waits, listed under Coming up with a Cancel, until its start time; then the church
+// PC (Watch-Requests.ps1) starts it exactly like "Start a service now". No stop time is asked (Russ, 2026-12-25: "it will
+// stop when the ministers walk off the pulpit"; the same for "Start a service now"): the PC stops it once the Sanctuary
+// has been quiet 5 minutes, from 40 minutes in; stop_at (start + 3 hours) is only the safety limit.
+const startDue = (q) => !q.start_at || new Date(q.start_at) <= Date.now() + 30e3;
+const scheduledStarts = () => {
+  const m = new Map();
+  for (const q of [...(state.scheduled || []), ...(state.starts || [])]) if (q.status === "pending" && q.start_at && !q.is_test && !startDue(q)) m.set(q.id, q);
+  return [...m.values()].sort((a, b) => new Date(a.start_at) - new Date(b.start_at));
+};
+const canSchedule = () => state.scheduled !== null && state.scheduled !== undefined;
+const startKind = (t) => (START_TYPES.find(x => x[0] === t) || [, t])[1];
 function startControl() {
   if (state.starts === null || state.starts === undefined) return null;   // table not set up yet (stream_status_13.sql)
   const today = ymd(new Date());
   const live = state.runs.some(r => r.run_date === today && overall(r).cls === "running" && ["pending", "running"].includes(stepOf(r, "stop").status)) || !!testStream();
-  const last = (state.starts || []).find(q => !q.is_test);
+  // the last request, leaving out a scheduled one that waits for its day (that one is under Coming up)
+  const last = (state.starts || []).find(q => !q.is_test && (q.status !== "pending" || startDue(q)));
   const at = (q) => fmtTime(new Date(q.requested_at));
   const box = el("div", { class: "nowbar" });
+  const schedBtn = () => el("button", { class: "start", disabled: state.busy, onclick: () => { state.askingSchedule = true; state.askingStart = false; state.schedMsg = null; render(); } }, "Schedule a service");
+  const schedOk = () => state.schedMsg && state.schedMsg.ok ? el("div", { class: "msg ok", style: "width:100%;text-align:right;margin:4px 0 0" }, state.schedMsg.text) : null;
+  if (state.askingSchedule && canSchedule()) { box.append(scheduleForm()); return box; }
   if (last && last.status === "pending") {
-    const recent = Date.now() - new Date(last.requested_at) < 20 * 60e3;
-    box.append(el("div", { class: "banner start", style: "width:100%" }, el("b", {}, "Start asked. "),
-      `${last.requested_by} at ${at(last)}: "${last.title}" (${(START_TYPES.find(t => t[0] === last.service_type) || [,last.service_type])[1]}), stop at ${fmtTime(new Date(last.stop_at))}${last.publish ? "" : ", recording kept on the PC"}. `,
-      recent ? "The church PC starts OBS and Rocket Broadcaster within a minute; the service then shows below as “Now”." : "The church PC has not picked it up (is it on?). ",
+    const from = new Date(last.start_at || last.requested_at);
+    const recent = Date.now() - from < 20 * 60e3;
+    const waiting = last.start_at && /^Waiting/.test(last.note || "");
+    box.append(el("div", { class: "banner start", style: "width:100%" }, el("b", {}, last.start_at ? `Scheduled service, ${fmtTime(from)}. ` : "Start asked. "),
+      `${last.requested_by}${last.start_at ? "" : ` at ${at(last)}`}: "${last.title}" (${startKind(last.service_type)})${last.publish ? "" : ", recording kept on the PC"}. `,
+      waiting ? last.note + " " : recent ? "The church PC starts OBS and Rocket Broadcaster within a minute; the service then shows below as “Now”." : "The church PC has not picked it up (is it on?). ",
       el("button", { class: "small", style: "margin-left:8px", disabled: state.busy, onclick: () => cancelStart(last.id) }, "Cancel")));
     if (state.startMsg) box.append(el("div", { class: "msg bad" }, state.startMsg));
     return box;
   }
-  if (live) return null;   // one stream at a time: the Stop button is on the card
+  if (live) {   // one stream at a time: the Stop button is on the card; a later service can still be scheduled
+    if (!canSchedule()) return null;
+    box.append(el("div", { class: "startbtns" }, schedBtn()));
+    if (state.schedMsg && state.schedMsg.ok) box.append(schedOk());
+    return box;
+  }
   if (state.askingStart) {
-    // the stop time starts 90 minutes after the button was pressed (Russ, 2026-11-25); the name is optional
-    const f = state.startForm || (state.startForm = { title: "", type: "Funeral", stop: hhmm(roundUp5(new Date(Date.now() + 90 * 60e3))), publish: true });
+    // no stop time since 2026-12-25 (Russ: "Just start it, and run a normal service, ends when the minister ends and walks
+    // off"): the PC stops it when the Sanctuary goes quiet after the walk-off (Watch-Requests.ps1); the name is optional
+    const f = state.startForm || (state.startForm = { title: "", type: "Standard", publish: true });
     const title = el("input", { type: "text", placeholder: "optional, e.g. Funeral of John Doe", value: f.title, oninput: (e) => { f.title = e.target.value; } });
     const type = el("select", { onchange: (e) => { f.type = e.target.value; } }, ...START_TYPES.map(([v, t]) => { const o = el("option", { value: v }, t); if (v === f.type) o.selected = true; return o; }));
-    const stop = el("input", { type: "time", value: f.stop, step: "300", onchange: (e) => { f.stop = e.target.value; } });
     const opt = (v, title, text) => el("label", { class: "opt" + (f.publish === v ? " on" : "") },
       el("input", { type: "radio", name: "pub", checked: f.publish === v ? "checked" : null, onchange: () => { f.publish = v; render(); } }), el("div", {}, el("b", {}, title), el("span", {}, text)));
     const form = el("div", { class: "confirm start", style: "width:100%" }, el("p", { class: "sure" }, "Start a service now"),
       el("p", {}, "For a service that is not on the schedule, such as a funeral. Like a Wednesday evening: OBS and Rocket Broadcaster start, the video and the radio audio are live on AC Central for everyone within about a minute, the PC checks them 6 minutes in; the Sanctuary mixer is not touched."),
       el("label", { class: "f" }, "Name of the service (optional; AC Central title, Vimeo title - without one, the kind is used)"), title,
-      el("label", { class: "f" }, "Kind (AC Central Service/Day)"), type,
-      el("label", { class: "f" }, "Stop the stream at"), stop,
-      el("p", { class: "hint", style: "margin:4px 0 10px" }, "The PC stops it at this time. To stop earlier, press “Service is over: stop the stream now” on the card below once it is running (or Stop Stream Now on the PC)."),
+      el("label", { class: "f" }, "Kind (AC Central Service/Day)"), type, KIND_HINT(),
+      el("p", { class: "hint", style: "margin:6px 0 10px" }, WALKOFF_NOTE),
       el("div", { class: "opts" },
         opt(true, "Afterwards, as usual", "Minister, readings and hymns found, recording trimmed, video uploaded to Vimeo, sermon entered on AC Central, Google Sheet, report."),
         opt(false, "Keep the recording on the church PC only", "Analyzed and trimmed, but nothing uploaded to Vimeo, entered on AC Central or added to the sheet.")),
@@ -1293,21 +1324,83 @@ function startControl() {
     box.append(form);
     return box;
   }
-  box.append(el("button", { class: "start", disabled: state.busy, onclick: () => { state.askingStart = true; state.startMsg = null; render(); } }, "Start a service now"));
+  box.append(el("div", { class: "startbtns" },
+    el("button", { class: "start", disabled: state.busy, onclick: () => { state.askingStart = true; state.askingSchedule = false; state.startMsg = null; render(); } }, "Start a service now"),
+    canSchedule() ? schedBtn() : null));
   // the last request's outcome, for an hour (a start the PC refused, or one cancelled)
   if (last && last.status === "failed" && Date.now() - new Date(last.handled_at || last.requested_at) < 3600e3)
-    box.append(el("div", { class: "msg bad", style: "width:100%;text-align:right;margin:4px 0 0" }, `Last start request: ${last.note || "not carried out"}`));
+    box.append(el("div", { class: "msg bad", style: "width:100%;text-align:right;margin:4px 0 0" }, `${last.start_at ? `Last scheduled service ("${last.title}")` : "Last start request"}: ${last.note || "not carried out"}`));
+  if (state.schedMsg && state.schedMsg.ok) box.append(schedOk());
   return box;
+}
+// the form under "Schedule a service": name, kind, date, start, upload or not
+const KIND_HINT = () => el("div", { class: "hint", style: "margin:3px 0 0" }, "Standard Church Service goes on AC Central as Sunday AM or Sunday PM on a Sunday (before or after noon), Midweek on other days.");
+const WALKOFF_NOTE = "It stops by itself when the ministers walk off the pulpit and the Sanctuary goes quiet (at a funeral, after the choir stops singing). To stop it sooner, press “Service is over: stop the stream now” on the Now card.";
+function scheduleForm() {
+  const f = state.schedForm || (state.schedForm = { title: "", type: "Standard", date: ymd(new Date(Date.now() + 864e5)), start: "10:00", publish: true });
+  const title = el("input", { type: "text", placeholder: "optional, e.g. Funeral of John Doe", value: f.title, oninput: (e) => { f.title = e.target.value; } });
+  const type = el("select", { onchange: (e) => { f.type = e.target.value; } }, ...START_TYPES.map(([v, t]) => { const o = el("option", { value: v }, t); if (v === f.type) o.selected = true; return o; }));
+  const date = el("input", { type: "date", value: f.date, min: ymd(new Date()), onchange: (e) => { f.date = e.target.value; } });
+  const start = el("input", { type: "time", value: f.start, step: "300", onchange: (e) => { f.start = e.target.value; } });
+  const opt = (v, title, text) => el("label", { class: "opt" + (f.publish === v ? " on" : "") },
+    el("input", { type: "radio", name: "spub", checked: f.publish === v ? "checked" : null, onchange: () => { f.publish = v; render(); } }), el("div", {}, el("b", {}, title), el("span", {}, text)));
+  const form = el("div", { class: "confirm start", style: "width:100%" }, el("p", { class: "sure" }, "Schedule a service"),
+    el("p", {}, "For a service that is not on the weekly schedule, such as a funeral or a wedding. At the date and time below the church PC starts it by itself, like “Start a service now”: OBS and Rocket Broadcaster start, the video and the radio audio are live on AC Central within about a minute, the PC checks them 6 minutes in; the Sanctuary mixer is not touched."),
+    el("label", { class: "f" }, "Name of the service (optional; AC Central title, Vimeo title - without one, the kind is used)"), title,
+    el("label", { class: "f" }, "Kind (AC Central Service/Day)"), type, KIND_HINT(),
+    el("div", { class: "when2" },
+      el("div", {}, el("label", { class: "f" }, "Date"), date),
+      el("div", {}, el("label", { class: "f" }, "Start the stream at"), start)),
+    el("p", { class: "hint", style: "margin:6px 0 10px" }, WALKOFF_NOTE),
+    el("div", { class: "opts" },
+      opt(true, "Afterwards, as usual", "Minister, readings and hymns found, recording trimmed, video uploaded to Vimeo, sermon entered on AC Central, Google Sheet, report."),
+      opt(false, "Keep the recording on the church PC only", "Analyzed and trimmed, but nothing uploaded to Vimeo, entered on AC Central or added to the sheet.")),
+    el("div", { class: "row" },
+      el("button", { class: "yes start", disabled: state.busy, onclick: () => askSchedule(f) }, "Schedule it"),
+      el("button", { onclick: () => { state.askingSchedule = false; state.schedMsg = null; render(); } }, "Cancel")));
+  if (state.schedMsg && !state.schedMsg.ok) form.append(el("div", { class: "msg bad" }, state.schedMsg.text));
+  return form;
+}
+// a weekly service (schedule.json) within 30 minutes of the chosen times: the PC streams one at a time
+function regularClash(a, b) {
+  for (let day = parseYmd(ymd(new Date(a.getTime() - 864e5))); day <= b; day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) {
+    for (const s of (state.schedule?.services || [])) {
+      if (!s.enabled) continue;
+      if (!(s.extraDates || []).includes(ymd(day))) {
+        if (!(s.days || []).includes(DAY[day.getDay()])) continue;
+        if (s.weeksOfMonth && !s.weeksOfMonth.includes(Math.floor((day.getDate() - 1) / 7) + 1)) continue;
+      }
+      const s0 = atTime(day, s.start), s1 = atTime(day, s.cutoff);
+      if (a < new Date(s1.getTime() + 30 * 60e3) && b > new Date(s0.getTime() - 30 * 60e3)) return `${s.name} (${fmtShortDay(day)}, ${fmtTime(s0)} to ${fmtTime(s1)})`;
+    }
+  }
+  return null;
+}
+async function askSchedule(f) {
+  const bad = (t) => { state.schedMsg = { ok: false, text: t }; render(); };
+  if (!f.date || !f.start) return bad("Give the date and the start time.");
+  const startAt = atTime(parseYmd(f.date), f.start);
+  const stopAt = new Date(startAt.getTime() + 3 * 3600e3);   // only the clash check; the PC stops at the walk-off
+  if (startAt < Date.now() + 5 * 60e3) return bad("The start must be at least 5 minutes from now (for right now, use “Start a service now”).");
+  if (startAt > Date.now() + 120 * 864e5) return bad("The start must be within 120 days.");
+  const clash = regularClash(startAt, new Date(startAt.getTime() + 90 * 60e3));
+  if (clash) return bad(`That is too close to ${clash}, which the church PC streams by itself. Pick a time at least 30 minutes away from it.`);
+  const same = scheduledStarts().find(q => ymd(new Date(q.start_at)) === ymd(startAt));
+  if (same) return bad(`"${same.title}" is already scheduled that day; the church PC streams one special service a day.`);
+  const name = (f.title || "").trim() || startKind(f.type).replace(/ or program| \(.*\)/, "");
+  state.busy = true; state.schedMsg = null; render();
+  try {
+    await rpc("stream_schedule_start", { p_title: name, p_type: f.type, p_start_at: startAt.toISOString(), p_publish: !!f.publish });
+    await load(); state.askingSchedule = false; state.schedForm = null;
+    state.schedMsg = { ok: true, text: `Scheduled: "${name}" on ${fmtDay(startAt)} at ${fmtTime(startAt)}. It is listed under Coming up.` };
+  } catch (e) { state.schedMsg = { ok: false, text: "Could not schedule it: " + (e.message || e) }; }
+  state.busy = false; render();
 }
 async function askStart(f) {
   const now = new Date();
-  let stopAt = atTime(now, f.stop || "00:00");
-  if (stopAt < now) stopAt.setDate(stopAt.getDate() + 1);   // past midnight
-  const minAhead = (stopAt - now) / 60e3;
+  const stopAt = new Date(now.getTime() + 3 * 3600e3);   // only the safety limit: the PC stops it at the walk-off
   // no name typed: the kind stands in ("Special service", "Funeral", ...; Russ, 2026-11-25: "put generic text")
   const name = (f.title || "").trim() || (START_TYPES.find(t => t[0] === f.type) || [, "Special service"])[1].replace(/ or program| \(.*\)/, "");
-  if (minAhead < 5) { state.startMsg = "The stop time must be at least 5 minutes from now."; render(); return; }
-  if (minAhead > 8 * 60) { state.startMsg = "The stop time must be within 8 hours."; render(); return; }
   state.busy = true; state.startMsg = null; render();
   try { await rpc("stream_request_start", { p_title: name, p_type: f.type, p_stop_at: stopAt.toISOString(), p_publish: !!f.publish }); await load(); state.askingStart = false; state.startForm = null; }
   catch (e) { state.startMsg = "Could not ask for the start: " + (e.message || e); }
@@ -1700,7 +1793,26 @@ function renderNow() {
   const next = upcoming(5).filter(u => !runs.some(r => r.run_key === u.key && overall(r).cls === "running"));
   const nc = el("section", { class: "card" }, el("h2", {}, "Coming up"));
   if (!state.schedule) nc.append(el("p", { class: "hint" }, "The schedule appears after the church PC's next report."));
+  // services set with "Schedule a service" (2026-12-25), in time order among the weekly ones
+  const specials = scheduledStarts();
+  const specialRow = (q) => {
+    const a = new Date(q.start_at);
+    const row = el("div", { class: "next" },
+      el("div", { class: "what" }, el("b", {}, `${q.title} · ${fmtShortDay(a)}`), el("span", {}, `starts ${fmtTime(a)} · ${startKind(q.service_type)} · ends at the walk-off`)));
+    if (state.askingCancel !== q.id) row.append(el("button", { class: "manual", disabled: state.busy, onclick: () => { state.askingCancel = q.id; state.startMsg = null; render(); } }, "Cancel"));
+    row.append(el("div", { class: "mode sched" }, "Scheduled · starts by itself"));
+    row.append(el("div", { class: "who sched" }, `Scheduled by ${q.requested_by} ${ago(new Date(q.requested_at))}${q.publish ? "" : " · recording kept on the church PC"}`));
+    if (state.askingCancel === q.id) row.append(el("div", { class: "confirm" }, el("p", { class: "sure" }, "Cancel this service?"),
+      el("p", {}, `The church PC will not start "${q.title}" on ${fmtShortDay(a)} at ${fmtTime(a)}.`),
+      el("div", { class: "row" },
+        el("button", { class: "yes", disabled: state.busy, onclick: async () => { await cancelStart(q.id); state.askingCancel = null; render(); } }, "Yes, cancel it"),
+        el("button", { onclick: () => { state.askingCancel = null; render(); } }, "Keep it"))));
+    if (state.startMsg && state.askingCancel === q.id) row.append(el("div", { class: "msg bad", style: "grid-column:1/-1" }, state.startMsg));
+    return row;
+  };
+  const putSpecials = (before) => { while (specials.length && (!before || new Date(specials[0].start_at) < before)) nc.append(specialRow(specials.shift())); };
   for (const u of next) {
+    putSpecials(u.start);
     const ctl = state.control.get(u.key);
     // small switch button top right, the mode as a wide line under it (Russ, 2026-11-10)
     const row = el("div", { class: "next" },
@@ -1720,6 +1832,7 @@ function renderNow() {
     if (state.msg && state.msg.key === u.key) row.append(el("div", { class: "msg " + (state.msg.ok ? "ok" : "bad"), style: "grid-column:1/-1" }, state.msg.text));
     nc.append(row);
   }
+  putSpecials(null);
   kids.push(nc);
   kids.push(el("p", { class: "hint", style: "text-align:center" }, `Updated ${fmtTime(new Date())} · refreshes by itself`));
   screen(...kids);
@@ -2926,7 +3039,7 @@ function renderProcessMap() {
           step(null, "Tests", "An admin can rehearse a past service from the Tests tab, or run the systems check: the PC checks its tasks and whether they fire for the next service, its programs, mic and camera, secrets, internet, Vimeo sign-in, mixer, disk and clock. Nothing is published. “Test the live view” streams the Sanctuary for real for a set time and shows on the Now tab with a red TEST band; afterwards only the minister, readings and hymns are found, and nothing is trimmed, uploaded, entered, added to the sheet, reported or logged.", ["Tests tab"]))),
       el("section", { class: "card" }, el("h2", {}, "When a person steps in"),
         el("div", { class: "pm-steps one" },
-          step(null, "Start a service now", "For a service that is not on the schedule, such as a funeral: press “Start a service now” top right on the Now tab, give its name and kind (AC Central Service/Day), the stop time, and whether to upload afterwards or keep the recording on the PC. Within a minute the PC starts OBS and Rocket Broadcaster, checks them 6 minutes in, and stops at the set time or when “Service is over” is pressed; then steps 7 to 12 as usual. Like a Wednesday evening: the Sanctuary mixer is not touched.", ["Now tab", "OBS", "Rocket Broadcaster"], "hand"),
+          step(null, "Start a service now", "For a service that is not on the schedule, such as a funeral: press “Start a service now” top right on the Now tab, give its name and kind (AC Central Service/Day) and whether to upload afterwards or keep the recording on the PC. Within a minute the PC starts OBS and Rocket Broadcaster, checks them 6 minutes in, and stops it by itself when the ministers walk off and the Sanctuary has been quiet 5 minutes (from 40 minutes in; at a funeral after the choir stops; 3 hours at the latest), or when “Service is over” is pressed; then steps 7 to 12 as usual. Like a Wednesday evening: the Sanctuary mixer is not touched. “Schedule a service” under it does the same at a date and time set ahead ; it is listed under Coming up with a Cancel until it starts.", ["Now tab", "OBS", "Rocket Broadcaster"], "hand"),
           step(null, "Run by hand", "To stream a scheduled service yourself (a wedding or special program in its place), set it to run by hand on the Now tab; the PC leaves it alone.", ["Now tab"], "hand"),
           step(null, "Service over early", "Press “Service is over: stop the stream now” on the Now tab; the PC stops the stream within a minute and does steps 7 to 12 as usual.", ["Now tab"], "hand"),
           step(null, "Visiting minister", "A voice the PC does not know is entered as “Visiting Minister”; the name is fixed on AC Central afterwards.", ["AC Central"], "hand"),
@@ -3876,7 +3989,7 @@ async function demoLoad() {
         viewers: { video: { current: 1, peak: 4 }, audio: { current: 6, peak: 10 }, total: { current: 7, peak: 12 } } } } },
     { run_key: "2026-11-08_SunAM", run_date: "2026-11-08", service_id: "SunAM", service_name: "Sunday AM", steps: bad, summary: sum },
     { run_key: "2026-11-04_WedPM", run_date: "2026-11-04", service_id: "WedPM", service_name: "Wednesday Evening", steps: allOk(t(21, 17)), summary: { ...sum, speaker: "Adam Zeltwanger", readings: ["Exodus 27:1-21", "Revelation 21:1-7"] } }];
-  state.tests = []; state.requests = []; state.stops = []; state.starts = []; state.pcSeen = new Date(Date.now() - 40e3);
+  state.tests = []; state.requests = []; state.stops = []; state.starts = []; state.scheduled = []; state.pcSeen = new Date(Date.now() - 40e3);
   // &running=1: today's Sunday AM streaming now, to try "Service is over: stop the stream now" (2026-11-15)
   if (params.get("running") === "1") state.runs.unshift({ run_key: `${ymd(today)}_SunAM`, run_date: ymd(today), service_id: "SunAM", service_name: "Sunday AM",
     steps: allOk(t(9, 57)).map((s, i) => i < 5 ? s : { ...s, status: "pending", detail: "", at: null }), summary: {} });
@@ -3922,7 +4035,7 @@ async function demoLoad() {
   // a quick test plays itself, one step every 3 s
   state.demoTick = () => {
     // a start request ("Start a service now", 2026-11-25): the "PC" picks it up on one tick, the service streams on the next
-    const sr = state.starts.find(x => x.status === "pending" || (x.status === "done" && !x.demoDone));
+    const sr = state.starts.find(x => (x.status === "pending" && startDue(x)) || (x.status === "done" && !x.demoDone));
     if (sr) {
       const sid = sr.is_test ? "TestSpecial" : "Special";   // the test stream (2026-11-26) becomes a test row with the live card
       if (sr.status === "pending") { sr.status = "done"; sr.note = `${sr.is_test ? "Test stream" : "Start"} launched at ${fmtTime(new Date())}`; sr.run_key = `${ymd(new Date())}_${sid}`; sr.handled_at = new Date().toISOString(); return; }
@@ -4002,6 +4115,7 @@ function demoRpc(fn, a) {
   if (fn === "stream_cancel_request") { const q = state.requests.find(x => x.id === a.p_id); if (q) q.status = "cancelled"; return; }
   if (fn === "stream_request_start") { if (!state.starts.some(x => x.status === "pending"))
       state.starts.unshift({ id: Date.now(), title: a.p_title, service_type: a.p_type, stop_at: a.p_stop_at, publish: a.p_publish, status: "pending", requested_by: "demo@example.org", requested_at: new Date().toISOString() }); return 1; }
+  if (fn === "stream_schedule_start") { state.starts.unshift({ id: Date.now(), title: a.p_title, service_type: a.p_type, start_at: a.p_start_at, stop_at: new Date(new Date(a.p_start_at).getTime() + 3 * 3600e3).toISOString(), publish: a.p_publish, status: "pending", requested_by: "demo@example.org", requested_at: new Date().toISOString() }); return 1; }
   if (fn === "stream_cancel_start") { const q = state.starts.find(x => x.id === a.p_id && x.status === "pending"); if (q) { q.status = "failed"; q.note = "Cancelled by demo@example.org"; q.handled_at = new Date().toISOString(); } return; }
   if (fn === "stream_request_test_start") { if (!state.starts.some(x => x.status === "pending"))
       state.starts.unshift({ id: Date.now(), title: "TEST live view", service_type: "Special Event", stop_at: a.p_stop_at, publish: false, is_test: true, status: "pending", requested_by: "demo@example.org", requested_at: new Date().toISOString() }); return 1; }
