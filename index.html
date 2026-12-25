@@ -967,27 +967,54 @@ function upcoming(count = 5) {
 const anyActive = () => [...state.runs, ...state.tests].some(r => overall(r).cls === "running") || state.requests.some(q => q.status === "pending" || q.status === "running");
 
 // ------------------------------------------------------------------ data
+// Less to download (Dec 25, Supabase Free plan over its egress quota): the runs come in full on the first load, every
+// 10 minutes and when the tab is shown again; in between only the rows changed since the newest updated_at seen. The five
+// big stream_meta keys (META_HEAVY) come on the same full loads and at most every 5 minutes, kept in state.heavyMeta;
+// after a save on the page (any rpc) they come on every load for 3 minutes, so the PC's re-sent copy shows at once.
+const META_HEAVY = ["prayers", "calendar", "churches", "communication", "emaildocs"];
+const RUNS_FULL_MS = 10 * 60e3, META_HEAVY_MS = 5 * 60e3;
+const runSortKey = (a, b) => (b.run_date || "").localeCompare(a.run_date || "") || (b.run_key || "").localeCompare(a.run_key || "");
+const testSortKey = (a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0);
+function mergeRuns(old, fresh, sort, limit) {
+  const byKey = new Map((old || []).map(r => [r.run_key, r]));
+  for (const r of fresh || []) byKey.set(r.run_key, r);
+  return [...byKey.values()].sort(sort).slice(0, limit);
+}
+const newestUpdated = rows => (rows || []).reduce((m, r) => (r.updated_at && (!m || new Date(r.updated_at) > new Date(m)) ? r.updated_at : m), null);
 async function load() {
   if (demo) { await demoLoad(); return; }
   const sb = state.sb;
+  const now = Date.now();
   const cols = "run_key,run_date,service_id,service_name,steps,summary,is_test,updated_at";
-  const [runs, tests, ctl, meta, req, stopReq, startReq, schedReq] = await Promise.all([
-    sb.from("stream_runs").select(cols).eq("is_test", false).order("run_date", { ascending: false }).order("run_key", { ascending: false }).limit(200),
-    sb.from("stream_runs").select(cols).eq("is_test", true).order("updated_at", { ascending: false }).limit(10),
+  const fullRuns = state.fullNext || !state.runsAt || now - state.runsAt > RUNS_FULL_MS;
+  const heavy = state.fullNext || !state.heavyAt || now - state.heavyAt > META_HEAVY_MS || (state.heavyUntil && now < state.heavyUntil);
+  state.fullNext = false;
+  const sinceR = fullRuns ? null : newestUpdated(state.runs), sinceT = fullRuns ? null : newestUpdated(state.tests);
+  let qRuns = sb.from("stream_runs").select(cols).eq("is_test", false);
+  if (sinceR) qRuns = qRuns.gte("updated_at", sinceR);
+  let qTests = sb.from("stream_runs").select(cols).eq("is_test", true);
+  if (sinceT) qTests = qTests.gte("updated_at", sinceT);
+  const [runs, tests, ctl, meta, req, stopReq, startReq, schedReq, metaHeavy] = await Promise.all([
+    qRuns.order("run_date", { ascending: false }).order("run_key", { ascending: false }).limit(200),
+    qTests.order("updated_at", { ascending: false }).limit(10),
     sb.from("stream_control").select("run_key,note,set_by,set_at"),
-    sb.from("stream_meta").select("key,value"),
+    sb.from("stream_meta").select("key,value").not("key", "in", `(${META_HEAVY.join(",")})`),
     sb.from("stream_requests").select("*").order("id", { ascending: false }).limit(10),
     sb.from("stream_stop_requests").select("*").order("id", { ascending: false }).limit(10),
     sb.from("stream_start_requests").select("*").order("id", { ascending: false }).limit(5),
     sb.from("stream_start_requests").select("*").eq("status", "pending").not("start_at", "is", null).order("start_at").limit(20),
+    heavy ? sb.from("stream_meta").select("key,value").in("key", META_HEAVY) : Promise.resolve(null),
   ]);
   for (const r of [runs, tests, ctl, meta, req]) if (r.error) throw new Error(r.error.message);
-  state.runs = runs.data || []; state.tests = tests.data || []; state.requests = req.data || [];
+  if (fullRuns) { state.runs = runs.data || []; state.tests = tests.data || []; state.runsAt = now; }
+  else { state.runs = mergeRuns(state.runs, runs.data, runSortKey, 200); state.tests = mergeRuns(state.tests, tests.data, testSortKey, 10); }
+  state.requests = req.data || [];
+  if (metaHeavy && !metaHeavy.error) { state.heavyMeta = Object.fromEntries((metaHeavy.data || []).map(x => [x.key, x.value])); state.heavyAt = now; }
   state.stops = stopReq.error ? [] : (stopReq.data || []);   // stream_status_6.sql; a missing table just hides the button's history
   state.starts = startReq.error ? null : (startReq.data || []);   // stream_status_13.sql; null = not set up yet (no Start button)
   state.scheduled = schedReq.error ? null : (schedReq.data || []);   // stream_status_17.sql; null = not set up yet (no Schedule button)
   state.control = new Map((ctl.data || []).map(c => [c.run_key, c]));
-  const m = Object.fromEntries((meta.data || []).map(x => [x.key, x.value]));
+  const m = { ...(state.heavyMeta || {}), ...Object.fromEntries((meta.data || []).map(x => [x.key, x.value])) };
   state.schedule = m.schedule || null;
   state.pcSeen = m.pc?.last_seen ? new Date(m.pc.last_seen) : null;
   state.mixer = m.mixer || null;   // Sanctuary mixer plan + results (Invoke-MixerSchedule.ps1, 2026-11-15)
@@ -3907,8 +3934,14 @@ async function refresh() {
     else if (moved) render();   // a remembered tab this person may no longer see was switched above: draw the new one
     else { setPc(); renderTabs(); }
   } catch (e) { screen(el("section", { class: "card" }, "Could not load the status: " + (e.message || e))); }
-  state.timer = setTimeout(refresh, anyActive() ? 5000 : 20000);
+  // a hidden tab waits: the visibilitychange listener below loads everything at once when it is shown again (Dec 25,
+  // egress); idle every 60 s (was 20 s), every 5 s while something runs
+  state.timer = document.hidden ? null : setTimeout(refresh, anyActive() ? 5000 : 60000);
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !state.ready) return;   // signed in and on the list (or the demo)
+  state.fullNext = true; refresh();
+});
 
 // ------------------------------------------------------------------ sign-in (same as the HVAC page)
 const GOOGLE_G = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 48 48");
@@ -4149,16 +4182,18 @@ async function boot() {
   }
   if (demo) { state.user = { email: "russ.koehl@morrisnorth.org" }; state.admin = params.get("admin") !== "0"; /* &admin=0: see the page as a non-admin */
     state.thoughts = params.get("thoughts") !== "0";   /* &thoughts=0 / &general=0 / &ann=0: that box not checked */
-    state.general = params.get("general") !== "0"; state.annOk = params.get("ann") !== "0"; $("#who").textContent = "demo"; await refresh(); return; }
+    state.general = params.get("general") !== "0"; state.annOk = params.get("ann") !== "0"; $("#who").textContent = "demo"; state.ready = true; await refresh(); return; }
   const cfg = window.STREAM_CONFIG;
   if (!cfg || !window.supabase) { screen(el("div", { class: "center" }, el("h2", {}, "Configuration missing"), el("p", {}, "config.js or the Supabase library did not load."))); return; }
   state.sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);   // same defaults as the HVAC page
+  // a save on the page (any rpc) may change a big stream_meta key: load those on every refresh for 3 minutes (Dec 25)
+  { const sbRpc = state.sb.rpc.bind(state.sb); state.sb.rpc = (...args) => { state.heavyUntil = Date.now() + 3 * 60e3; return sbRpc(...args); }; }
   $("#signout").onclick = () => state.sb.auth.signOut();
   const onSession = async (session) => {
     state.user = session?.user || null;
     $("#signout").style.display = state.user ? "" : "none";
     $("#who").textContent = state.user ? (state.user.email || "") : "";
-    clearTimeout(state.timer);
+    clearTimeout(state.timer); state.ready = false;
     if (!state.user) { showLogin(); return; }
     const me = String(state.user.email || "").toLowerCase();
     // "*": works before and after supabase\stream_status_11.sql adds the thoughts column
@@ -4171,6 +4206,7 @@ async function boot() {
     state.annOk = "announcements" in mine ? !!mine.announcements : true;
     state.thoughts = !!mine.thoughts;
     screen(el("p", { class: "hint", style: "text-align:center;margin-top:20vh" }, "Loading…"));
+    state.ready = true; state.fullNext = true;
     await refresh();
   };
   const hash = location.hash || "";
