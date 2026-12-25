@@ -2494,6 +2494,11 @@ function commHtml(row) {
   const greet = (both.greetings || []).map(g => g.church ? esc(greetName(g)) : esc(g.heard));
   const coll = ((state.cal && state.cal.collections) || {})[row.service_date.slice(0, 7)] || (T.collections || {})[String(d.getMonth() + 1)];
   const blank =`<span style="color:#888">(add here)</span>`;
+  const foodNoQuestion = (p) => {
+    const s = String(p || ""), i = s.indexOf("~");
+    if (i < 0) return s;
+    return s.slice(0, i) + s.slice(i).split(/(?<=[.?!])\s+/).filter(x => !/\?["”’)]*$/.test(x.trim())).join(" ");
+  };
   const pic = calendarPicture(T, d);
   // one picture per month, 640 wide, shrinking on a phone (max-width 100%)
   const calImg = pic ? pic.pics.map(p => `<p style="margin:14px 0 4px"><img src="${p.url}" width="${p.width}" alt="${esc(p.label)} calendar" style="width:100%; max-width:${p.width}px; height:auto; display:block; border:0"></p>`).join("") : "";
@@ -2519,8 +2524,12 @@ function commHtml(row) {
     // both from the boxes on the card (prayer requests carried from the week before by the PC). The Thoughts question
     // that followed the verse (combined.quiz, 2026-11-22) is no longer shown (Russ, 2026-12-06: "Food for thought,
     // remove the question section. Leave the first part")
-    H("Food for Thought:") + ul((Array.isArray(row.food) && row.food.length) ? row.food.map(p => linkNames(linkify(p), T.links)) : [blank]) +
-    H("Prayer Requests:") + ul((Array.isArray(row.prayers) && row.prayers.length) ? row.prayers.map(p => linkNames(esc(p), T.links)) : [blank]) +
+    // never a question in Food for Thought (Russ, 2026-12-25: "Just don't add the question"): a sentence after the
+    // verse that ends in "?" is left out (older entries had one; announcements.py no longer writes them)
+    H("Food for Thought:") + ul((Array.isArray(row.food) && row.food.length) ? row.food.map(p => linkNames(linkify(foodNoQuestion(p)), T.links)) : [blank]) +
+    // no prayer requests = the heading alone, no bullet and no "(add here)" (Russ, 2026-12-25: "if there are no Prayer
+    // Requests, remove the bullet and (add here)")
+    H("Prayer Requests:") + ((Array.isArray(row.prayers) && row.prayers.filter(p => String(p || "").trim()).length) ? ul(row.prayers.filter(p => String(p || "").trim()).map(p => linkNames(esc(p), T.links))) : "") +
     H("New Notes:") + ul(notes.length ? notes : [blank]) +
     comingUp + calImg +
     // greetings are on their own tab for now (Russ, 2026-11-22: "Remove the Greetings ... put them in a new tab")
