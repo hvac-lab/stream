@@ -582,7 +582,8 @@ function livePicture() {
 function liveVideoBadge() {
   if (!LV.badge) return;
   const p = demo ? { state: "live", brightness: 122, motion: 0.8 } : livePicture();
-  const txt = !p ? "AC Central ?" : p.state === "live" ? "AC Central Live" : p.state === "black" ? "AC Central Black" : "AC Central Frozen";   // (Russ, 2026-12-20: "This means that the video is working on AC Central")
+  // the state first, like the status blocks (Russ 2026-12-25: "Change to Live: AC Central")
+  const txt = !p ? "No data: AC Central" : p.state === "live" ? "Live: AC Central" : p.state === "black" ? "Black: AC Central" : "Frozen: AC Central";   // (Russ, 2026-12-20: "This means that the video is working on AC Central")
   const cls = "lvbadge" + (!p ? "" : p.state === "live" ? " live" : " bad");
   if (LV.badge.textContent !== txt) LV.badge.textContent = txt;
   if (LV.badge.className !== cls) LV.badge.className = cls;
@@ -661,7 +662,7 @@ function liveVideoSync() {
     liveVideoDrop();
     LV.key = key;
     LV.frame = el("iframe", { src: liveVideoSrc(src), allow: "autoplay; fullscreen; picture-in-picture", allowfullscreen: "", title: "Live video", referrerpolicy: "strict-origin-when-cross-origin" });
-    LV.badge = el("div", { class: "lvbadge" }, "AC Central ?");   // was the Unmute button (2026-11-26 .. 2026-12-20)
+    LV.badge = el("div", { class: "lvbadge" }, "No data: AC Central");   // was the Unmute button (2026-11-26 .. 2026-12-20)
     LV.box = el("div", { id: "liveVideo" }, LV.frame, LV.badge);
     liveVideoBadge();
     document.body.append(LV.box);
