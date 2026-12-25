@@ -3293,12 +3293,14 @@ function renderStats() {
     el("button", { class: state.frame === k ? "on" : "", onclick: () => { state.frame = k; store.set("frame", k); render(); } }, label)));
 
   // chapters (no verses), books, ministers
-  const ch = new Map(), books = new Map(), bookLast = new Map(), min = new Map();
+  const ch = new Map(), books = new Map(), bookLast = new Map(), min = new Map(), noChapter = new Map();
   for (const s of sermons) {
     for (const c of (s.chapters || [])) {
       const b = bookOf(c); books.set(b, (books.get(b) || 0) + 1);
       if (s.sermon_date > (bookLast.get(b) || "")) bookLast.set(b, s.sermon_date);
-      if (!/\d$/.test(c)) continue;   // entered on AC Central without a chapter number: counts for the book only
+      // entered on AC Central without a chapter number: counts for the book only, and the books table says so
+      // (Russ, 2026-12-25: "a minister red Jonah but it's zero out of four. Doesn't look right")
+      if (!/\d$/.test(c)) { noChapter.set(b, (noChapter.get(b) || 0) + 1); continue; }
       const e = ch.get(c) || { chapter: c, book: b, n: 0, last: "", by: new Map() };
       e.n++; if (s.sermon_date > e.last) e.last = s.sermon_date; if (s.speaker) e.by.set(s.speaker, (e.by.get(s.speaker) || 0) + 1);
       ch.set(c, e);
@@ -3406,7 +3408,7 @@ function renderStats() {
   // every book of the Bible, read or not, opened from under "Readings by book" (Russ, 2026-11-10)
   const bookRows = [...BOOK_ORDER.keys(), ...[...books.keys()].filter(b => !BOOK_ORDER.has(b))].map(b => {
     const mine = chRows.filter(e => e.book === b);
-    return { book: b, n: books.get(b) || 0, diff: mine.length, of: BOOK_CHAPTERS[BOOK_ORDER.get(b)] || 0,
+    return { book: b, n: books.get(b) || 0, diff: mine.length, of: BOOK_CHAPTERS[BOOK_ORDER.get(b)] || 0, noCh: noChapter.get(b) || 0,
       last: bookLast.get(b) || "", _tie: BOOK_ORDER.get(b) ?? 99 };
   });
   const toggleBooks = el("button", { class: "small more", "aria-expanded": String(state.booksOpen),
@@ -3424,7 +3426,12 @@ function renderStats() {
         { key: "book", label: "Book", val: r => r._tie, cell: r => el("span", { class: "hy", title: isNT(r.book) ? "New Testament" : "Old Testament" },
           el("i", { style: `background:${isNT(r.book) ? "var(--s2)" : "var(--s1)"}` }), r.book), nowrap: true },
         { key: "n", label: "Times read", head: "Times read", val: r => r.n, num: true },
-        { key: "diff", label: "Different chapters", head: "Different chapters", val: r => r.diff, num: true, cell: r => r.of ? `${r.diff} of ${r.of}` : String(r.diff), nowrap: true },
+        { key: "diff", label: "Different chapters", head: "Different chapters", val: r => r.diff, num: true, cell: r => {
+          const t = r.of ? `${r.diff} of ${r.of}` : String(r.diff);
+          if (!r.noCh) return t;
+          const say = `${r.noCh === 1 ? "1 reading" : r.noCh + " readings"} with no chapter given on AC Central`;
+          return el("span", { title: say }, t, el("span", { class: "hint" }, ` · ${r.noCh} no chapter`));
+        }, nowrap: true },
         { key: "last", label: "Last read", head: "Last read", val: r => r.last, cell: r => r.last ? fmtDate(dateOnly(r.last)) : "", nowrap: "wide" },
       ], bookRows, { key: "book", dir: "asc" }, 100, { rowCls: r => r.n ? "" : "zero" }),
       el("p", { class: "hint", style: "margin:8px 0 0" }, "Times read counts each chapter each time it was read; Different chapters counts each chapter once. Yellow: not read in this time frame.")));
