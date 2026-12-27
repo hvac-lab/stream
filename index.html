@@ -2557,6 +2557,21 @@ const calKeep = (T) => { const hide = new Set(((T && T.hideTitles) || []).map(s 
 // (Russ, 2026-12-27: "On the last week of the month we add the fourth month ... December January February and then add
 // March"). Last Sunday = the Sunday a week later is in the next month.
 const calMonthCount = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7).getMonth() !== d.getMonth() ? 4 : 3;
+// Easter and Good Friday at the very top of their day boxes, every year (Russ, 2026-12-27: "Put Easter on the calendar at
+// the very top of march 28th box. Put Good Friday on March 26th top of that box"); worked out here (Western Easter,
+// anonymous Gregorian rule), so nothing is added to the church's Google Calendar
+function easterOf(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
+    g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4,
+    l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31);
+  return new Date(y, mo - 1, ((h + l - 7 * m + 114) % 31) + 1);
+}
+const CAL_HOLIDAYS = new Set(["Good Friday", "Easter"]);
+function calHolidays(y, mo) {   // { day: [lines] } for month mo (0-11) of year y
+  const e = easterOf(y), gf = new Date(y, e.getMonth(), e.getDate() - 2), out = {};
+  for (const [dt, name] of [[gf, "Good Friday"], [e, "Easter"]]) if (dt.getMonth() === mo) (out[String(dt.getDate())] = out[String(dt.getDate())] || []).push(name);
+  return out;
+}
 function calendarPicture(T, d) {
   // the church Google Calendar when the PC has read it (stream_meta 'calendar'), else the template's copy
   const cal = (state.cal && state.cal.months) || (T && T.calendar) || {};
@@ -2570,7 +2585,11 @@ function calendarPicture(T, d) {
   for (let i = 0; i < calMonthCount(d); i++) {
     const m = new Date(d.getFullYear(), d.getMonth() + i, 1);
     const k = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`;
-    if (cal[k]) months.push([m, Object.fromEntries(Object.entries(cal[k]).map(([day, ls]) => [day, ls.filter(keep)]))]);
+    if (cal[k]) {
+      const hol = calHolidays(m.getFullYear(), m.getMonth()), days = Object.fromEntries(Object.entries(cal[k]).map(([day, ls]) => [day, ls.filter(keep)]));
+      for (const [day, ls] of Object.entries(hol)) days[day] = [...ls, ...(days[day] || []).filter(x => !ls.some(h => String(x).trim().toLowerCase() === h.toLowerCase()))];
+      months.push([m, days]);
+    }
   }
   if (!months.length) return null;
   // the email's own week (its Sunday to the Saturday after) in a very light purple (Russ, 2026-11-22: "highlight the
@@ -2632,8 +2651,14 @@ function calendarPicture(T, d) {
         g.fillStyle = "#111"; g.textAlign = "left"; g.font = "bold 18px Arial, sans-serif"; g.fillText(String(day), x + 5, y + 20);
         // Mon-Fri: the events sit at the bottom of the box; Sat and Sun from the top (Russ, 2026-11-22: "All events in
         // the calendar should be justified to the bottom for days of the week, leave Sat & Sun")
-        const lines = cellLines(ent, day);
-        let ly = (i >= 1 && i <= 5 && lines.length) ? Math.max(y + 37, y + hs[r] - 6 - (cellH(lines) - lineH)) : y + 37;
+        // Good Friday / Easter stay at the very top of their box, also on a weekday (Russ, 2026-12-27: "Good Friday on
+        // March 26th top of that box")
+        const all = cellLines(ent, day), isHol = (raw) => CAL_HOLIDAYS.has(String(raw).trim());
+        const top0 = all.filter(x => isHol(x[0])), lines = all.filter(x => !isHol(x[0]));
+        let ly = y + 37;
+        for (const [raw, l, px] of top0) { g.font = fontAt(raw, px); g.fillStyle = "#111"; g.fillText(l, x + 4, ly); ly += lineH; }
+        if (top0.length && lines.length) ly += itemGap;
+        if (i >= 1 && i <= 5 && lines.length) ly = Math.max(ly, y + hs[r] - 6 - (cellH(lines) - lineH));
         let firstItem = true;
         for (const [raw, l, px, starts] of lines) {
           if (starts && !firstItem) ly += itemGap;
