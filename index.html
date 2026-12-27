@@ -2553,6 +2553,10 @@ const greetName = (g) => {
 const calCache = new Map();
 // true = show this calendar line / title; the whole title in the template's hideTitles (any case) = leave it out
 const calKeep = (T) => { const hide = new Set(((T && T.hideTitles) || []).map(s => String(s).trim().toLowerCase())); return (line) => !hide.has(String(line).trim().toLowerCase()); };
+// the months in the email's calendar: the Sunday's month and the next two; on the LAST Sunday of a month a fourth
+// (Russ, 2026-12-27: "On the last week of the month we add the fourth month ... December January February and then add
+// March"). Last Sunday = the Sunday a week later is in the next month.
+const calMonthCount = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7).getMonth() !== d.getMonth() ? 4 : 3;
 function calendarPicture(T, d) {
   // the church Google Calendar when the PC has read it (stream_meta 'calendar'), else the template's copy
   const cal = (state.cal && state.cal.months) || (T && T.calendar) || {};
@@ -2563,7 +2567,7 @@ function calendarPicture(T, d) {
   const keep = calKeep(T);
   const shorten = (line) => { for (const [k, v] of Object.entries(short)) if (line.startsWith(k)) return v + line.slice(k.length); return line; };
   const months = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < calMonthCount(d); i++) {
     const m = new Date(d.getFullYear(), d.getMonth() + i, 1);
     const k = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`;
     if (cal[k]) months.push([m, Object.fromEntries(Object.entries(cal[k]).map(([day, ls]) => [day, ls.filter(keep)]))]);
@@ -2686,7 +2690,7 @@ function commHtml(row) {
   // one line (Russ: repeating ones "after 3 months, we don't need to know. But there might be something in the Summer")
   let looks = T.lookaheads || [];
   if (state.cal && state.cal.events) {
-    const after = ymd(new Date(d.getFullYear(), d.getMonth() + 3, 1)), until = ymd(new Date(d.getFullYear() + 1, d.getMonth(), d.getDate()));
+    const after = ymd(new Date(d.getFullYear(), d.getMonth() + calMonthCount(d), 1)), until = ymd(new Date(d.getFullYear() + 1, d.getMonth(), d.getDate()));
     const groups = new Map();
     const keepTitle = calKeep(T);
     for (const e of state.cal.events) {
@@ -2789,6 +2793,17 @@ function fillCalPics(html, pic) {
     const p = pic && pic.pics.find(p => p.label + " calendar" === i.getAttribute("data-cal"));
     if (p) { i.src = p.url; i.setAttribute("width", p.width); } else i.remove();
   });
+  // a month the saved email did not have yet (the 4th month on a month's last Sunday, 2026-12-27): added after the last
+  // calendar picture, the person's edits kept
+  const have = new Set([...d.querySelectorAll("img[data-cal]")].map(i => i.getAttribute("data-cal")));
+  let last = [...d.querySelectorAll("img[data-cal]")].pop();
+  for (const p of (pic && pic.pics) || []) {
+    if (have.has(p.label + " calendar") || !last) continue;
+    const box = document.createElement("p"); box.setAttribute("style", "margin:14px 0 4px");
+    const img = document.createElement("img"); img.setAttribute("data-cal", p.label + " calendar"); img.src = p.url; img.setAttribute("width", p.width);
+    img.alt = p.label + " calendar"; img.setAttribute("style", `width:100%; max-width:${p.width}px; height:auto; display:block; border:0`); box.append(img);
+    const after = last.closest("p") || last; after.after(box); last = box.querySelector("img");
+  }
   return d.innerHTML;
 }
 // "Morris North Communication 12.6.26"
