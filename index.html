@@ -490,6 +490,14 @@
 // church PC's scripts (Common.psm1 Set-MnStep). The page's own allow list is stream_allowed_users.
 
 const $ = (s, el = document) => el.querySelector(s);
+// append / prepend / replaceChildren print a null as the word "null" (Russ, 2026-12-27: "fix the null" on the Admin
+// tab); on this page an empty part is always meant to be left out, so these skip null / undefined / false
+for (const fn of ["append", "prepend", "replaceChildren", "before", "after"]) {
+  for (const P of [Element.prototype, DocumentFragment.prototype]) {
+    const orig = P[fn]; if (!orig) continue;
+    P[fn] = function (...kids) { return orig.apply(this, kids.filter(k => k !== null && k !== undefined && k !== false)); };
+  }
+}
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
