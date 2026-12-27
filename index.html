@@ -2571,6 +2571,11 @@ function easterOf(y) {
 // + "Add Memorial Day and Labor Day to the calendar also bold them too" (Russ): last Monday of May, first Monday of September
 // + "Add Sunday's school starts the Sunday after Labor Day bold that also" (Russ)
 const CAL_HOLIDAYS = new Set(["Palm Sunday", "Good Friday", "Easter", "Memorial Day", "Labor Day", "Sunday School Starts", "Last Day of Sunday School", "Mother's Day (Trustees serve)", "Father's Day", "Youth Fellowship Weekend", "Christmas"]);   // + Mother's / Father's Day (Russ 2026-12-27: "for Mother's Day put parentheses trustees serve")
+// where Youth Fellowship Weekend is held, rotating every year (Russ, 2026-12-27: "put Morse then next year it is West
+// Bend Iowa and then the following year is a luster and then it just rotates"; read as Morris 2027, West Bend 2028,
+// Lester 2029). YF_FIRST_YEAR = the year of the first name; change it if the rotation starts elsewhere.
+const YF_HOSTS = ["Morris", "West Bend, Iowa", "Lester, Iowa"], YF_FIRST_YEAR = 2027;
+const isCalHoliday = (raw) => CAL_HOLIDAYS.has(String(raw).trim()) || /^Youth Fellowship Weekend\b/.test(String(raw).trim());
 function calHolidays(y, mo) {   // { day: [lines] } for month mo (0-11) of year y
   const e = easterOf(y), gf = new Date(y, e.getMonth(), e.getDate() - 2), ps = new Date(y, e.getMonth(), e.getDate() - 7), out = {};
   const may31 = new Date(y, 4, 31), mem = new Date(y, 4, 31 - ((may31.getDay() + 6) % 7));   // last Monday of May
@@ -2581,7 +2586,7 @@ function calHolidays(y, mo) {   // { day: [lines] } for month mo (0-11) of year 
     [new Date(y, 8, lab.getDate() + 6), "Sunday School Starts"],
     [new Date(y, 4, mem.getDate() - 1), "Last Day of Sunday School"],                           // the Sunday before Memorial Day
     [new Date(y, 4, sun1(4).getDate() + 7), "Mother's Day (Trustees serve)"],                   // 2nd Sunday of May
-    [new Date(y, 5, sun1(5).getDate() + 7), "Youth Fellowship Weekend"],                         // 2nd Sunday of June (Russ 2026-12-27)
+    [new Date(y, 5, sun1(5).getDate() + 7), `Youth Fellowship Weekend (${YF_HOSTS[(((y - YF_FIRST_YEAR) % 3) + 3) % 3]})`],   // 2nd Sunday of June (Russ 2026-12-27)
     [new Date(y, 5, sun1(5).getDate() + 14), "Father's Day"],                                    // 3rd Sunday of June
     [new Date(y, 11, 25), "Christmas"],
   ]) if (mo == null || dt.getMonth() === mo) (out[mo == null ? ymd(dt) : String(dt.getDate())] = out[mo == null ? ymd(dt) : String(dt.getDate())] || []).push(name);
@@ -2620,7 +2625,7 @@ function calendarPicture(T, d) {
   const S = 3, W = 640, cw = (W - 1) / 7, top = 20, head = 60, wk = 28, minRow = 86, lineH = 17;
   const rowsOf = (m) => Math.ceil((m.getDay() + new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate()) / 7);
   const caps = (raw) => raw === raw.toUpperCase() && /[A-Z]/.test(raw), lunch = (raw) => /^lunch/i.test(raw);
-  const fontAt = (raw, px) => `${caps(raw) || CAL_HOLIDAYS.has(String(raw).trim()) ? "bold " : ""}${px}px Arial, sans-serif`;   // holidays bold (2026-12-27)
+  const fontAt = (raw, px) => `${caps(raw) || isCalHoliday(raw) ? "bold " : ""}${px}px Arial, sans-serif`;   // holidays bold (2026-12-27)
   const baseOf = (raw) => caps(raw) ? 14 : lunch(raw) ? 14 : 15;
   const mg = document.createElement("canvas").getContext("2d");   // for measuring before the size is known
   const maxW = cw - 8;
@@ -2671,7 +2676,7 @@ function calendarPicture(T, d) {
         // the calendar should be justified to the bottom for days of the week, leave Sat & Sun")
         // Good Friday / Easter stay at the very top of their box, also on a weekday (Russ, 2026-12-27: "Good Friday on
         // March 26th top of that box")
-        const all = cellLines(ent, day), isHol = (raw) => CAL_HOLIDAYS.has(String(raw).trim());
+        const all = cellLines(ent, day), isHol = isCalHoliday;
         const top0 = all.filter(x => isHol(x[0])), lines = all.filter(x => !isHol(x[0]));
         let ly = y + 37;
         for (const [raw, l, px] of top0) { g.font = fontAt(raw, px); g.fillStyle = "#111"; g.fillText(l, x + 4, ly); ly += lineH; }
