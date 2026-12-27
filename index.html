@@ -2725,7 +2725,8 @@ function commHtml(row) {
     const groups = new Map();
     const keepTitle = calKeep(T);
     for (const e of state.cal.events) {
-      if (e.date < after || e.date > until || !keepTitle(e.title)) continue;
+      // never Memorial Day or Labor Day in the Lookaheads (Russ, 2026-12-27: "Do not put Memorial Day or Labor Day in the look ahead")
+      if (e.date < after || e.date > until || !keepTitle(e.title) || /^\s*(memorial|labor)\s+day\b/i.test(e.title)) continue;
       const g = groups.get(e.title) || { title: e.title, time: e.time, dates: [] };
       g.dates.push(e.date); if (g.time !== e.time) g.time = ""; groups.set(e.title, g);
     }
