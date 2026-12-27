@@ -249,6 +249,7 @@
   .live .lsb.ok { background: #2e9d4f; }
   .live .lsb.bad { background: #d9472b; }
   .live .livehead { text-align: right; line-height: 1.35; }
+  .live .livehead .agebox { display: inline-block; min-width: 10ch; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .live .livehead #liveDur { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
   @media (max-width: 560px) { .live .hymncols { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
   .live .livefoot { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px 18px; flex-wrap: wrap; margin-top: 10px; font-size: 15px; }
@@ -643,7 +644,7 @@ function liveStatusView(k) {
 // it; the picture state stays on the badge on the video
 function liveStatusBlocks() {
   return el("div", { class: "lsblocks" }, el("div", { class: "sub lbl", style: "font-weight:700; margin-top:0" }, "AC Central:"),   // bold (Russ: "Bold AC Central")
-    ...LSB.filter(([k]) => k !== "ac").map(([k, txt]) => { const v = liveStatusView(k), [l, r] = lsbText(k, txt);
+    ...LSB.filter(([k]) => k !== "ac").map(([k, txt]) => { const h = lsbHeld(k, txt), v = h.v, [l, r] = h.t;
       // moving sound bars inside the block (Russ 2026-12-25: icon "#3, inside the block"); the delay is tied to the clock so
       // the card's 5-s rebuild does not restart the movement
       const t0 = `-${((Date.now() % 2000) / 1000).toFixed(2)}s`;
@@ -654,17 +655,31 @@ function liveStatusBlocks() {
 }
 // the state, the name, and on the right the same dB number as the bar shows (Russ 13:23-13:26: "Add the -44 dB after
 // each", '"Live: Video audio - -44 dB" align to the right', '"Live: Video audio  -44 dB"'): [left text, right text]
-function lsbText(k, txt) {
+function lsbTextRaw(k, txt) {
   const LM = LMS[k];
   if (demo) return [`Live: ${txt}`, `${Math.round(LM?.shown ?? -40)} dB`];
   const cls = liveStatusView(k).cls;
   if (!(LM && LM.shown != null && LM.view && LM.view.cls !== "stale" && cls)) return [`No data: ${txt}`, ""];
   return [`${cls === "bad" ? "No sound" : "Live"}: ${txt}`, `${Math.round(LM.shown)} dB`];
 }
+// a block leaves "Live" only after 10 s in a row without it, never sooner (Russ, 2026-12-27: "I see the Live: Video audio
+// change to no audio once in a while. If there is not sound for 10 seconds, then say no data ... don't do it before 10
+// seconds for sure"); the public readings come in batches about every 10 s and the playback can have a short gap between
+// batches, which flipped the block for a moment. Back to "Live" at once when sound returns. The block keeps the last
+// live text, color and tip meanwhile.
+const LSB_HOLD = {}, LSB_HOLD_MS = 10000;
+function lsbHeld(k, txt) {
+  const v = liveStatusView(k), t = lsbTextRaw(k, txt), now = Date.now();
+  const H = LSB_HOLD[k] || (LSB_HOLD[k] = { liveAt: 0, v: null, t: null });
+  if (v.cls === "ok" && t[0].startsWith("Live")) { H.liveAt = now; H.v = v; H.t = t; return { v, t }; }
+  if (H.v && now - H.liveAt < LSB_HOLD_MS) return { v: H.v, t: H.t };
+  return { v, t };
+}
+function lsbText(k, txt) { return lsbHeld(k, txt).t; }
 setInterval(() => {
   for (const [k, txt] of LSB) {
     const b = document.getElementById("lsb-" + k); if (!b || b.children.length < 2) continue;
-    const v = liveStatusView(k), cls = "lsb" + (v.cls ? " " + v.cls : "");
+    const v = lsbHeld(k, txt).v, cls = "lsb" + (v.cls ? " " + v.cls : "");
     if (b.className !== cls) b.className = cls;
     if (b.title !== v.tip) b.title = v.tip;
     const [l, r] = lsbText(k, txt);
@@ -711,9 +726,13 @@ const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); if (s < 90) 
   const h = Math.round(m / 60); return h < 36 ? `${h} h ago` : `${Math.round(h / 24)} days ago`; };
 // "Wed, Nov 26, 2026, 7:52:14 PM" and "34:44" / "1:02:09" for the live card's top right (Russ, 2026-11-26)
 const fmtDateTimeS = (d) => d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+// a list from the PC that may have come as one object (PowerShell unrolls a one-item list; Dec 27 AM's one reading broke the
+// page: "(L.readings || []).filter is not a function")
+const asList = (x) => Array.isArray(x) ? x : x == null ? [] : [x];
 const fmtDuration = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
   return (h ? `${h}:${String(m).padStart(2, "0")}` : String(m)) + ":" + String(sec).padStart(2, "0"); };
 function liveClockTick() {
+  for (const q of document.querySelectorAll(".quiettimer")) { const s = new Date(q.dataset.since); if (!isNaN(s)) q.textContent = ` · ${fmtDuration(Date.now() - s)}`; }
   const c = document.getElementById("liveClock"), d = document.getElementById("liveDur");
   if (c) c.textContent = fmtDateTimeS(new Date());
   if (d && d.dataset.since) d.textContent = fmtDuration(Date.now() - new Date(d.dataset.since));
@@ -1021,6 +1040,7 @@ async function load() {
   state.live = m.live || null;     // live speaker / hymn (Watch-Live.ps1 + analyze\live.py, 2026-11-15)
   state.levels = m.levels || null; // the public streams' sound level (Watch-Levels.ps1 + analyze\public_levels.py, 2026-12-20)
   state.picture = m.picture || null; // the public video's picture, Dec 20 AM only (see livePicture)
+  state.pulpit = m.pulpit || null;   // the walk-off watch: platform empty since (Watch-Pulpit.ps1 people check, 2026-12-27)
   // the public VIDEO's sound from its own reader (scripts\Watch-VideoSound.ps1, Dec 25: Vimeo moved the sound to a separate
   // audio track and the running level reader still read the silent video track); used when fresh and the same run
   const vs = m.vsound;
@@ -1542,7 +1562,9 @@ function liveCard() {
         el("div", { id: "liveClock" }, fmtDateTimeS(new Date())),
         since ? el("div", { title: `Streaming since ${fmtTime(since)}` }, "Duration: ", el("span", { id: "liveDur", "data-since": since.toISOString() }, fmtDuration(Date.now() - since))) : null,   // "Duration: 34:44" (Russ, 2026-11-26)
         // "Updated 3:35 PM · 3 min ago" = the last news from the church PC (was "heard ..."; Russ, 2026-11-26)
-        el("div", {}, heard ? `Updated ${fmtTime(heard)} · ${age < 90 ? Math.max(0, Math.round(age)) + " s ago" : ago(at)}` : ""))));
+        // the "12 s ago" part sits in a box of fixed width, so the line does not move as the number grows or turns into
+        // minutes (Russ, 2026-12-27: "This field moves, based on the seconds ... Can you stop that")
+        el("div", {}, ...(heard ? [`Updated ${fmtTime(heard)} · `, el("span", { class: "agebox" }, age < 90 ? Math.max(0, Math.round(age)) + " s ago" : ago(at))] : [""])))));
   let now;
   if (age > 90) now = el("div", { class: "now off" }, "The church PC has not reported what it hears for a while.");
   else if (L.state === "singing") {
@@ -1556,9 +1578,17 @@ function liveCard() {
     now = el("div", { class: "now" }, el("span", { class: "what" }, L.state === "praying" ? "Praying" : "Speaking"),
       L.speaker && L.speaker.known ? L.speaker.name : el("span", { class: "off" }, "a voice not on file"));
   } else if (L.state === "waiting") now = el("div", { class: "now off" }, "Waiting for the sound to start");
-  else now = el("div", { class: "now off" }, "Quiet");
+  else {
+    // after the ministers walk off, a timer after "Quiet" (Russ, 2026-12-27: "after the ministers walk off, start a timer
+    // after the quiet word"): counts from when the people check saw the platform empty (stream_meta 'pulpit', sent by
+    // Watch-Pulpit.ps1 whenever that changes); gone when someone comes back. Only for this run, and only while fresh.
+    const P = state.pulpit, es = P && P.emptySince ? new Date(P.emptySince) : null;
+    const mine = P && L.run_key && P.date && P.service && L.run_key === `${P.date}_${P.service}`;
+    const since = mine && es && !isNaN(es) && Date.now() - es.getTime() < 3 * 3600e3 ? es : null;
+    now = el("div", { class: "now off" }, "Quiet", since ? el("span", { class: "quiettimer", "data-since": since.toISOString(), title: `Nobody on the platform since ${fmtTime(since)}` }, ` · ${fmtDuration(Date.now() - since)}`) : null);
+  }
   card.append(now);
-  const hy = (L.hymns || []).filter(h => h.number);
+  const hy = asList(L.hymns).filter(h => h.number);
   const la = L.lastAnnounced;
   // "Announced at" = a hymn number just given out that is not being sung yet (the gap between the announcement and
   // the singing, about a minute). Only for 3 minutes after it: a number heard in the middle of a sermon stayed up for
@@ -1626,7 +1656,7 @@ function liveDetails(L, V, ended) {
   // a hymn is sung only once in a service (Russ, 2026-11-22: "We would only sing a hymn one time"): the live listener
   // listed #99 at 10:01, 10:02 and 10:03 (pauses in the singing); only the first is kept
   const hy = [];
-  for (const h of (L.hymns || []).filter(h => h && h.number).sort((a, b) => String(a.time || "").localeCompare(String(b.time || ""))))
+  for (const h of asList(L.hymns).filter(h => h && h.number).sort((a, b) => String(a.time || "").localeCompare(String(b.time || ""))))
     if (!hy.some(x => (String(x.number) === String(h.number) && (x.hymnal || "") === (h.hymnal || "")) || (x.title && x.title === h.title))) hy.push(h);
   // Russ, 2026-11-18: hymns in two columns, each minister on a line of his own with from - to, the counts in a box
   // (Video / Audio / Total down the side, Current / Max across). 2026-11-19: ministers first with the counts to their
@@ -1635,7 +1665,7 @@ function liveDetails(L, V, ended) {
   // the total mins"); each heard stretch counts from its first to its last 10-s reading, plus that last reading
   const hms = (t) => { const p = String(t).split(":").map(Number); return p[0] * 3600 + p[1] * 60 + (p[2] || 0); };
   const mins = [];
-  for (const s of L.speakers || []) {
+  for (const s of asList(L.speakers)) {
     if (!s.name || s.name === "UNKNOWN") continue;
     const sec = Math.max(0, hms(s.to) - hms(s.from)) + 10;
     const m = mins.find(x => x.name === s.name);
@@ -1648,10 +1678,10 @@ function liveDetails(L, V, ended) {
   // and a short word are under 3 minutes); in the order they first preached, two at most. Minutes = all his time heard.
   {
     const hms2 = (t) => { const p = String(t).split(":").map(Number); return p[0] * 3600 + p[1] * 60 + (p[2] || 0); };
-    const readTimes = (L.readings || []).filter(r => r && r.time).map(r => hms2(r.time));
+    const readTimes = asList(L.readings).filter(r => r && r.time).map(r => hms2(r.time));
     const firstRead = readTimes.length ? Math.min(...readTimes) : null;
     const startOf = new Map(), long = [];
-    for (const s of L.speakers || []) {
+    for (const s of asList(L.speakers)) {
       if (!s.name || s.name === "UNKNOWN") continue;
       const a = hms2(s.from), b = hms2(s.to) + 10;
       if (b - a < 120) continue;                                  // under 2 minutes at a stretch (was 3; Russ, 2026-11-29: Chris Westerman's 2.5-min closing word is the 2nd minister)
@@ -1661,7 +1691,7 @@ function liveDetails(L, V, ended) {
     // after the closing hymn (the last hymn sung, after the first minister began) come the announcements: not preaching.
     // A hymn in the middle of a sermon is not the closing one, so the LAST hymn is taken.
     const firstStart = long.length ? Math.min(...long.map(x => x[1])) : null;
-    const hymnT = (L.hymns || []).filter(h => h && h.time).map(h => hms2(h.time)).filter(t => firstStart != null && t > firstStart + 300);
+    const hymnT = asList(L.hymns).filter(h => h && h.time).map(h => hms2(h.time)).filter(t => firstStart != null && t > firstStart + 300);
     const closing = hymnT.length ? Math.max(...hymnT) : null;
     for (const [n, a] of long) if ((closing == null || a < closing - 30) && !startOf.has(n)) startOf.set(n, a);
     const keep = [...startOf.entries()].sort((x, y) => x[1] - y[1]).slice(0, 2).map(([n]) => n);
@@ -1676,7 +1706,7 @@ function liveDetails(L, V, ended) {
   }
   // Bible readings (analyze\live.py, the after-service finder on the words spoken), each indented under the minister
   // whose voice was heard when it began (Russ, 2026-11-18); one nobody is matched to stays at the bottom left.
-  const named = (L.speakers || []).filter(s => s.name && s.name !== "UNKNOWN");
+  const named = asList(L.speakers).filter(s => s.name && s.name !== "UNKNOWN");
   const secs = (t) => { const p = String(t).split(":").map(Number); return p[0] * 3600 + p[1] * 60 + (p[2] || 0); };
   const readerOf = (r) => {
     if (!r.time || !named.length) return null;
@@ -1687,7 +1717,7 @@ function liveDetails(L, V, ended) {
     for (const s of named) { const g = Math.min(Math.abs(secs(s.from) - t), Math.abs(secs(s.to) - t)); if (g < gap) { gap = g; best = s.name; } }
     return best;
   };
-  const reads = (L.readings || []).filter(Boolean).map(r => ({ text: `${r.book} ${r.chapter}:${r.v0}${r.v1 && r.v1 !== r.v0 ? "-" + r.v1 : ""}`, who: readerOf(r) }));
+  const reads = asList(L.readings).filter(Boolean).map(r => ({ text: `${r.book} ${r.chapter}:${r.v0}${r.v1 && r.v1 !== r.v0 ? "-" + r.v1 : ""}`, who: readerOf(r) }));
   const left = [];
   // under step 7 no "Ministers:" / "Hymns:" labels (Russ, 2026-11-19: "we already know that")
   if (mins.length) left.push(ended ? null : el("div", { class: "sub lbl" }, "Ministers:"),
@@ -2929,7 +2959,7 @@ function renderHistory() {
 // What the church PC does by itself, for showing others (Russ, 2026-11-10). KEEP IT CURRENT: when a step, a time,
 // a service (OBS, Rocket, Vimeo, Radio Mast, AC Central, sheet, report) or a hand-off changes, change it here too
 // and move MAP_UPDATED. The 12 steps are the ones the PC reports (Common.psm1 $MnSteps, the Now tab).
-const MAP_UPDATED = "2026-12-20";
+const MAP_UPDATED = "2026-12-27";
 // The flowchart (boxes, arrows, decisions), drawn as SVG in a 1100 x 720 frame: band 1 live stream, band 2 check and
 // stop, band 3 after the service. Coordinates are by hand; an arrow ends at the edge of the box it points to.
 function processSvg(K, svcs, t, short) {
@@ -3063,7 +3093,7 @@ function renderProcessMap() {
         el("div", { class: "pm-steps one" },
           step(null, "Status page", "Every minute the PC tells this page it is on and picks up any change made here.", ["This page"]),
           step(null, "Numbers for the tabs", "Once a day: AC Central's sermon list since 2015, the hymns and the viewer counts from Vimeo and Radio Mast, for Ministers, Hymns, Bible, Copyright and Viewers.", ["AC Central", "Vimeo", "Radio Mast"]),
-          step(null, "Tests", "An admin can rehearse a past service from the Tests tab, or run the systems check: the PC checks its tasks and whether they fire for the next service, its programs, mic and camera, secrets, internet, Vimeo sign-in, mixer, disk and clock. Nothing is published. “Test the live view” streams the Sanctuary for real for a set time and shows on the Now tab with a red TEST band; afterwards only the minister, readings and hymns are found, and nothing is trimmed, uploaded, entered, added to the sheet, reported or logged.", ["Tests tab"]))),
+          step(null, "Tests", "An admin can run the systems check from the Tests tab: the PC checks its tasks and whether they fire for the next service, its programs, mic and camera, secrets, internet, Vimeo sign-in, mixer, disk and clock. It changes nothing and publishes nothing.", ["Tests tab"]))),
       el("section", { class: "card" }, el("h2", {}, "When a person steps in"),
         el("div", { class: "pm-steps one" },
           step(null, "Start a service now", "For a service that is not on the schedule, such as a funeral: press “Start a service now” top right on the Now tab, give its name and kind (AC Central Service/Day) and whether to upload afterwards or keep the recording on the PC. Within a minute the PC starts OBS and Rocket Broadcaster, checks them 6 minutes in, and stops it by itself when the ministers walk off and the Sanctuary has been quiet 5 minutes (from 40 minutes in; at a funeral after the choir stops; 3 hours at the latest), or when “Service is over” is pressed; then steps 7 to 12 as usual. Like a Wednesday evening: the Sanctuary mixer is not touched. “Schedule a service” under it does the same at a date and time set ahead ; it is listed under Coming up with a Cancel until it starts.", ["Now tab", "OBS", "Rocket Broadcaster"], "hand"),
@@ -3081,19 +3111,6 @@ function renderTests() {
   const live = state.requests.find(q => q.status === "pending" || q.status === "running");
   const form = [];   // the start form goes below a running test, so a phone shows the test first
   if (state.admin) {
-    const sources = state.runs.filter(r => (r.steps || []).some(s => s.status !== "pending"));
-    if (!state.testSource || !sources.some(r => r.run_key === state.testSource)) state.testSource = sources[0]?.run_key || null;
-    const sel = el("select", { onchange: (e) => { state.testSource = e.target.value; } },
-      ...sources.map(r => { const o = el("option", { value: r.run_key }, `${r.service_name}, ${fmtShortDay(parseYmd(r.run_date))}${r.summary?.speaker ? " · " + r.summary.speaker : ""}`); if (r.run_key === state.testSource) o.selected = true; return o; }));
-    const opt = (mode, title, text) => el("label", { class: "opt" + (state.testMode === mode ? " on" : "") },
-      el("input", { type: "radio", name: "mode", value: mode, checked: state.testMode === mode ? "checked" : null, onchange: () => { state.testMode = mode; render(); } }),
-      el("div", {}, el("b", {}, title), el("span", {}, text)));
-    const start = el("button", { class: "big primary", disabled: !!live || !sources.length || state.busy, onclick: async () => {
-      state.busy = true; state.testMsg = null; render();
-      try { await rpc("stream_request_test", { p_source_key: state.testSource, p_mode: state.testMode }); await load(); state.testMsg = { ok: true, past: true, text: "Asked. The church PC picks it up within a minute; watch it below." }; }
-      catch (e) { state.testMsg = { ok: false, past: true, text: "Could not start: " + (e.message || e) }; }
-      state.busy = false; render(); refresh();   // refresh() switches to the 5-second rhythm while the test waits or runs
-    } }, live ? "A test is already waiting or running" : "Start the test");
     // Systems check (Russ, 2026-11-23): the church PC checks itself, read-only; first card, above the past-service test
     const sysStart = el("button", { class: "big primary", disabled: !!live || state.busy, onclick: async () => {
       state.busy = true; state.testMsg = null; render();
@@ -3101,76 +3118,13 @@ function renderTests() {
       catch (e) { state.testMsg = { ok: false, text: "Could not start: " + (e.message || e) }; }
       state.busy = false; render(); refresh();
     } }, live ? "A test is already waiting or running" : "Run the systems check");
-    // Test the live view (Russ, 2026-11-26: "start up the video like Start a service now, but ... no video uploaded,
-    // no spreadsheets updated. I just want to see what it looks like on my phone, like it does on Now ... with a banner
-    // across the top"): stream_request_test_start -> Start-Service -Test (TestSpecial); shows on Now with the red band
-    if (state.starts !== null && state.starts !== undefined) {
-      const tsReq = (state.starts || []).find(q => q.is_test);
-      const tsPending = tsReq && tsReq.status === "pending" ? tsReq : null;
-      const streaming = !!testStream() || state.runs.some(r => r.run_date === ymd(new Date()) && overall(r).cls === "running" && ["pending", "running"].includes(stepOf(r, "stop").status));
-      const f = state.testStreamForm || (state.testStreamForm = { stop: hhmm(roundUp5(new Date(Date.now() + 30 * 60e3))) });
-      const stop = el("input", { type: "time", value: f.stop, step: "300", onchange: (e) => { f.stop = e.target.value; } });
-      const go = el("button", { class: "big primary", disabled: !!tsPending || streaming || !!live || state.busy, onclick: async () => {
-        const now = new Date(); let stopAt = atTime(now, f.stop || "00:00"); if (stopAt < now) stopAt.setDate(stopAt.getDate() + 1);
-        const min = (stopAt - now) / 60e3;
-        if (min < 5) { state.testMsg = { ok: false, stream: true, text: "The stop time must be at least 5 minutes from now." }; render(); return; }
-        if (min > 180) { state.testMsg = { ok: false, stream: true, text: "A test stream stops within 3 hours." }; render(); return; }
-        state.busy = true; state.testMsg = null; render();
-        try { await rpc("stream_request_test_start", { p_stop_at: stopAt.toISOString() }); await load(); state.testMsg = { ok: true, stream: true, text: "Asked. The church PC starts OBS and Rocket Broadcaster within a minute; the test then shows on the Now tab with a red TEST band." }; }
-        catch (e) { state.testMsg = { ok: false, stream: true, text: "Could not start: " + (e.message || e) }; }
-        state.busy = false; render(); refresh();
-      } }, streaming ? "The church PC is already streaming" : tsPending ? "Test stream asked" : "Start the test stream");
-      const card = el("section", { class: "card" }, el("h2", {}, "Test the live view"),
-        el("div", { class: "testform" },
-          el("p", { style: "margin:0" }, "The church PC starts OBS and Rocket Broadcaster and streams the Sanctuary for real, like a Wednesday evening (the video and the radio audio are live on AC Central while it runs; the mixer is not touched). The Now tab shows it the way a service shows, with a red TEST band across the top: the live card, the viewers, the steps and the Stop button."),
-          el("div", { class: "hint" }, "Afterwards only step 7 runs (minister, readings, hymns into the test's own text file). Nothing is trimmed, uploaded to Vimeo, entered on AC Central, added to the Google Sheet, reported or logged; the test lists here under Tests, not under History."),
-          el("div", {}, el("div", { class: "hint", style: "margin-bottom:4px" }, "Stop the test at (30 minutes from now unless changed; the Stop button on the Now tab works before that)"), stop),
-          go, state.testMsg && state.testMsg.stream ? el("div", { class: "msg " + (state.testMsg.ok ? "ok" : "bad") }, state.testMsg.text) : null));
-      if (tsPending) card.append(el("div", { class: "banner start" }, el("b", {}, "Test stream asked. "),
-        `${tsPending.requested_by} at ${fmtTime(new Date(tsPending.requested_at))}, stop at ${fmtTime(new Date(tsPending.stop_at))}. `,
-        Date.now() - new Date(tsPending.requested_at) < 20 * 60e3 ? "The church PC picks it up within a minute. " : "The church PC has not picked it up (is it on?). ",
-        el("button", { class: "small", style: "margin-left:8px", disabled: state.busy, onclick: () => cancelStart(tsPending.id) }, "Cancel")));
-      else if (tsReq && tsReq.status === "failed" && Date.now() - new Date(tsReq.handled_at || tsReq.requested_at) < 3600e3) card.append(el("div", { class: "msg bad" }, `Last test stream request: ${tsReq.note || "not carried out"}`));
-      form.push(card);
-    }
-    // Replay a past service on the live card (Russ, 2026-11-26: "same as the one we just added, but it is of a sermon
-    // that just happened, start 20 mins in, so I don't want blank pulpit"): stream_request_test_live -> Test-LiveReplay.ps1;
-    // the recording plays through the live listener at the pace of the clock, shown on Now under the red band
-    {
-      const sources = state.runs.filter(r => (r.steps || []).some(s => s.key === "record" && s.status === "ok"));
-      const f = state.replayForm || (state.replayForm = { key: null, minIn: 20, mins: 15 });
-      if (!f.key || !sources.some(r => r.run_key === f.key)) f.key = sources[0]?.run_key || null;
-      const sel = el("select", { onchange: (e) => { f.key = e.target.value; } },
-        ...sources.map(r => { const o = el("option", { value: r.run_key }, `${r.service_name}, ${fmtShortDay(parseYmd(r.run_date))}${r.summary?.speaker ? " · " + r.summary.speaker : ""}`); if (r.run_key === f.key) o.selected = true; return o; }));
-      const minIn = el("input", { type: "number", min: "0", max: "180", step: "5", value: f.minIn, style: "width:5em", onchange: (e) => { f.minIn = Math.max(0, Math.min(180, parseInt(e.target.value, 10) || 0)); } });
-      const mins = el("input", { type: "number", min: "3", max: "60", step: "1", value: f.mins, style: "width:5em", onchange: (e) => { f.mins = Math.max(3, Math.min(60, parseInt(e.target.value, 10) || 15)); } });
-      const go = el("button", { class: "big primary", disabled: !!live || !sources.length || state.busy, onclick: async () => {
-        state.busy = true; state.testMsg = null; render();
-        try { await rpc("stream_request_test_live", { p_source_key: f.key, p_minutes_in: f.minIn, p_minutes: f.mins }); await load(); state.testMsg = { ok: true, replay: true, text: "Asked. The church PC starts the replay within a minute; watch it on the Now tab under the red TEST band." }; }
-        catch (e) { state.testMsg = { ok: false, replay: true, text: "Could not start: " + (e.message || e) }; }
-        state.busy = false; render(); refresh();
-      } }, live ? "A test is already waiting or running" : "Start the replay");
-      form.push(el("section", { class: "card" }, el("h2", {}, "Replay a past service on the live card"),
-        el("div", { class: "testform" },
-          el("p", { style: "margin:0" }, "The recording of a past service plays through the live listener at the pace of the clock, so the Now tab's live card shows a real sermon the way it does during a service: the minister by voice, the hymns, the readings, the closing prayer. Nothing streams and OBS stays closed; there is no video, and the viewer counts stay empty."),
-          el("div", {}, el("div", { class: "hint", style: "margin-bottom:4px" }, "Service"), sel),
-          el("div", { class: "row", style: "align-items:center;gap:10px;flex-wrap:wrap" }, el("span", {}, "Start "), minIn, el("span", {}, " minutes into the service, play "), mins, el("span", {}, " minutes")),
-          el("div", { class: "hint" }, "20 minutes in, the minister is usually preaching. Shows on the Now tab with a red TEST band; listed here under Tests afterwards. Nothing is published or logged."),
-          go, state.testMsg && state.testMsg.replay ? el("div", { class: "msg " + (state.testMsg.ok ? "ok" : "bad") }, state.testMsg.text) : null)));
-    }
+    // "Test the live view", "Replay a past service on the live card" and "Test a past service" were taken off this tab (Russ, 2026-12-27: not used for months, "yes" to removing them); the scripts on the church PC stay (Start-Service -Test, Test-LiveReplay.ps1, Test-PastService.ps1)
     form.push(el("section", { class: "card" }, el("h2", {}, "Systems check"),
       el("div", { class: "testform" },
         el("p", { style: "margin:0" }, "The church PC checks itself in about 2 minutes: the scheduled tasks and whether they fire for the ", el("b", {}, "next service"),
           ", the status page watcher, OBS, Rocket Broadcaster and the other programs, the Sanctuary microphone and camera, settings and secrets, the internet services (Vimeo, AC Central, Radio Mast, phone alerts), the AC Central API, the Vimeo sign-in, the mixer, disk space, the clock, and a rehearsal of the next start."),
         el("div", { class: "hint" }, "Read-only: nothing is launched, published or changed. Run it after a restart or a Windows update, or before a special service."),
         sysStart, state.testMsg && !state.testMsg.past ? el("div", { class: "msg " + (state.testMsg.ok ? "ok" : "bad") }, state.testMsg.text) : null)));
-    form.push(el("section", { class: "card" }, el("h2", {}, "Test a past service"),
-      el("div", { class: "testform" },
-        el("div", {}, el("div", { class: "hint", style: "margin-bottom:4px" }, "Service"), sel),
-        opt("quick", "Quick test · about 1 minute", "Replays that service step by step from its records, and judges its health check again with today's rules."),
-        opt("full", "Full test · about 25 minutes the first time, 2 after", "Runs the speaker, readings and hymns analysis again on the original recording, checks the Vimeo sign-in and finds the published video, fills the AC Central form without saving, and checks the Google Sheet connection."),
-        el("div", { class: "hint" }, "Nothing is published, uploaded, emailed or changed. A test waits while it is service time."),
-        start, state.testMsg && state.testMsg.past ? el("div", { class: "msg " + (state.testMsg.ok ? "ok" : "bad") }, state.testMsg.text) : null)));
   }
   if (live) {
     const src = state.runs.find(r => r.run_key === live.source_key);
