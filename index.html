@@ -2594,7 +2594,7 @@ function calHolidays(y, mo) {   // { day: [lines] } for month mo (0-11) of year 
 }
 // the yearly days in the Lookaheads too, except these four (Russ, 2026-12-27: "Do not put Memorial Day or Labor Day in the
 // look ahead", Mother's / Father's Day "not in the lookaheads")
-const CAL_NOT_LOOKAHEAD = /^\s*(memorial|labor|mother.?s|father.?s)\s+day\b/i;
+const CAL_NOT_LOOKAHEAD = /^\s*((memorial|labor|mother.?s|father.?s)\s+day\b|christmas\s*$)/i;   // + Christmas (Russ: "Remove Christmas from the lookaheads")
 function calendarPicture(T, d) {
   // the church Google Calendar when the PC has read it (stream_meta 'calendar'), else the template's copy
   const cal = (state.cal && state.cal.months) || (T && T.calendar) || {};
