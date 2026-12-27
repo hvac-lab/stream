@@ -2566,10 +2566,12 @@ function easterOf(y) {
     l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31);
   return new Date(y, mo - 1, ((h + l - 7 * m + 114) % 31) + 1);
 }
-const CAL_HOLIDAYS = new Set(["Good Friday", "Easter"]);
+// then (Russ, 2026-12-27: "bold the words Easter Christmas Good Friday then put Palm Sunday the Sunday before Easter bold
+// ... we do this every year"): Palm Sunday, Good Friday, Easter and Christmas, every year, bold, at the top of the box
+const CAL_HOLIDAYS = new Set(["Palm Sunday", "Good Friday", "Easter", "Christmas"]);
 function calHolidays(y, mo) {   // { day: [lines] } for month mo (0-11) of year y
-  const e = easterOf(y), gf = new Date(y, e.getMonth(), e.getDate() - 2), out = {};
-  for (const [dt, name] of [[gf, "Good Friday"], [e, "Easter"]]) if (dt.getMonth() === mo) (out[String(dt.getDate())] = out[String(dt.getDate())] || []).push(name);
+  const e = easterOf(y), gf = new Date(y, e.getMonth(), e.getDate() - 2), ps = new Date(y, e.getMonth(), e.getDate() - 7), out = {};
+  for (const [dt, name] of [[ps, "Palm Sunday"], [gf, "Good Friday"], [e, "Easter"], [new Date(y, 11, 25), "Christmas"]]) if (dt.getMonth() === mo) (out[String(dt.getDate())] = out[String(dt.getDate())] || []).push(name);
   return out;
 }
 function calendarPicture(T, d) {
@@ -2602,7 +2604,7 @@ function calendarPicture(T, d) {
   const S = 3, W = 640, cw = (W - 1) / 7, top = 20, head = 60, wk = 28, minRow = 86, lineH = 17;
   const rowsOf = (m) => Math.ceil((m.getDay() + new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate()) / 7);
   const caps = (raw) => raw === raw.toUpperCase() && /[A-Z]/.test(raw), lunch = (raw) => /^lunch/i.test(raw);
-  const fontAt = (raw, px) => `${caps(raw) ? "bold " : ""}${px}px Arial, sans-serif`;
+  const fontAt = (raw, px) => `${caps(raw) || CAL_HOLIDAYS.has(String(raw).trim()) ? "bold " : ""}${px}px Arial, sans-serif`;   // holidays bold (2026-12-27)
   const baseOf = (raw) => caps(raw) ? 14 : lunch(raw) ? 14 : 15;
   const mg = document.createElement("canvas").getContext("2d");   // for measuring before the size is known
   const maxW = cw - 8;
