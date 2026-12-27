@@ -2570,12 +2570,13 @@ function easterOf(y) {
 // ... we do this every year"): Palm Sunday, Good Friday, Easter and Christmas, every year, bold, at the top of the box
 // + "Add Memorial Day and Labor Day to the calendar also bold them too" (Russ): last Monday of May, first Monday of September
 // + "Add Sunday's school starts the Sunday after Labor Day bold that also" (Russ)
-const CAL_HOLIDAYS = new Set(["Palm Sunday", "Good Friday", "Easter", "Memorial Day", "Labor Day", "Sunday School Starts", "Christmas"]);
+const CAL_HOLIDAYS = new Set(["Palm Sunday", "Good Friday", "Easter", "Memorial Day", "Labor Day", "Sunday School Starts", "Mother's Day (Trustees serve)", "Father's Day", "Christmas"]);   // + Mother's / Father's Day (Russ 2026-12-27: "for Mother's Day put parentheses trustees serve")
 function calHolidays(y, mo) {   // { day: [lines] } for month mo (0-11) of year y
   const e = easterOf(y), gf = new Date(y, e.getMonth(), e.getDate() - 2), ps = new Date(y, e.getMonth(), e.getDate() - 7), out = {};
   const may31 = new Date(y, 4, 31), mem = new Date(y, 4, 31 - ((may31.getDay() + 6) % 7));   // last Monday of May
   const sep1 = new Date(y, 8, 1), lab = new Date(y, 8, 1 + ((8 - sep1.getDay()) % 7));       // first Monday of September
-  for (const [dt, name] of [[ps, "Palm Sunday"], [gf, "Good Friday"], [e, "Easter"], [mem, "Memorial Day"], [lab, "Labor Day"], [new Date(y, 8, lab.getDate() + 6), "Sunday School Starts"], [new Date(y, 11, 25), "Christmas"]]) if (dt.getMonth() === mo) (out[String(dt.getDate())] = out[String(dt.getDate())] || []).push(name);
+  for (const [dt, name] of [[ps, "Palm Sunday"], [gf, "Good Friday"], [e, "Easter"], [mem, "Memorial Day"], [lab, "Labor Day"], [new Date(y, 8, lab.getDate() + 6), "Sunday School Starts"],
+    [new Date(y, 4, 1 + ((7 - new Date(y, 4, 1).getDay()) % 7) + 7), "Mother's Day (Trustees serve)"], [new Date(y, 5, 1 + ((7 - new Date(y, 5, 1).getDay()) % 7) + 14), "Father's Day"], [new Date(y, 11, 25), "Christmas"]]) if (dt.getMonth() === mo) (out[String(dt.getDate())] = out[String(dt.getDate())] || []).push(name);
   return out;
 }
 function calendarPicture(T, d) {
@@ -2726,7 +2727,7 @@ function commHtml(row) {
     const keepTitle = calKeep(T);
     for (const e of state.cal.events) {
       // never Memorial Day or Labor Day in the Lookaheads (Russ, 2026-12-27: "Do not put Memorial Day or Labor Day in the look ahead")
-      if (e.date < after || e.date > until || !keepTitle(e.title) || /^\s*(memorial|labor)\s+day\b/i.test(e.title)) continue;
+      if (e.date < after || e.date > until || !keepTitle(e.title) || /^\s*(memorial|labor|mother.?s|father.?s)\s+day\b/i.test(e.title)) continue;
       const g = groups.get(e.title) || { title: e.title, time: e.time, dates: [] };
       g.dates.push(e.date); if (g.time !== e.time) g.time = ""; groups.set(e.title, g);
     }
