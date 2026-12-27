@@ -2574,7 +2574,7 @@ const CAL_HOLIDAYS = new Set(["Palm Sunday", "Good Friday", "Easter", "Memorial 
 // where Youth Fellowship Weekend is held, rotating every year (Russ, 2026-12-27: "put Morse then next year it is West
 // Bend Iowa and then the following year is a luster and then it just rotates"; read as Morris 2027, West Bend 2028,
 // Lester 2029). YF_FIRST_YEAR = the year of the first name; change it if the rotation starts elsewhere.
-const YF_HOSTS = ["Morris", "West Bend, Iowa", "Lester, Iowa"], YF_FIRST_YEAR = 2027;
+const YF_HOSTS = ["Morris", "West Bend", "Lester"], YF_FIRST_YEAR = 2027;   // Russ: "Remove Iowa from 2028 just leave West Bend"
 const isCalHoliday = (raw) => CAL_HOLIDAYS.has(String(raw).trim()) || /^Youth Fellowship Weekend\b/.test(String(raw).trim());
 function calHolidays(y, mo) {   // { day: [lines] } for month mo (0-11) of year y
   const e = easterOf(y), gf = new Date(y, e.getMonth(), e.getDate() - 2), ps = new Date(y, e.getMonth(), e.getDate() - 7), out = {};
