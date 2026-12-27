@@ -270,6 +270,17 @@
   .confirm .row { display:flex; gap: 8px; } .confirm .row button { flex: 1; padding: 11px; font-weight: 600; }
   .confirm input[type=text] { width: 100%; margin-bottom: 10px; font-size: 16px; padding: 8px 10px; }
   .msg { font-size: 14px; margin-top: 8px; } .msg.bad { color: var(--critical); } .msg.ok { color: var(--good); }
+/* Admin: database usage card (2026-12-27) */
+.uscroll { overflow-x: auto; margin-bottom: 12px; }
+table.usum { border-collapse: collapse; font-size: 14px; width: 100%; min-width: 440px; }
+table.usum th, table.usum td { padding: 5px 10px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+table.usum th:first-child, table.usum thead th { text-align: left; } table.usum thead th { color: var(--ink-2); font-weight: 600; }
+.ufit { font-weight: 700; } .ufit.ok { color: var(--good); } .ufit.bad { color: var(--critical); }
+.ubar { display: flex; align-items: center; gap: 8px; min-width: 130px; }
+.ubar > em { font-style: normal; font-size: 14px; min-width: 56px; text-align: right; }
+.utrack { flex: 1; height: 12px; background: var(--hover); border-radius: 3px; overflow: hidden; }
+.utrack > span { display: block; height: 100%; background: var(--s1); border-radius: 3px; } .utrack > span.over { background: var(--warning); }
+@media (max-width: 520px) { table.usum { min-width: 0; font-size: 13px; } table.usum th, table.usum td { padding: 4px 5px; } .ucycle { display: none; } .ubar { min-width: 80px; gap: 5px; } .ubar > em { min-width: 46px; font-size: 13px; } }
   .next { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--grid); }
   .next:first-of-type { border-top: none; }
   .next .what b { display:block; } .next .what span { color: var(--muted); font-size: 13px; }
@@ -1012,7 +1023,7 @@ const anyActive = () => [...state.runs, ...state.tests].some(r => overall(r).cls
 // 10 minutes and when the tab is shown again; in between only the rows changed since the newest updated_at seen. The five
 // big stream_meta keys (META_HEAVY) come on the same full loads and at most every 5 minutes, kept in state.heavyMeta;
 // after a save on the page (any rpc) they come on every load for 3 minutes, so the PC's re-sent copy shows at once.
-const META_HEAVY = ["prayers", "calendar", "churches", "communication", "emaildocs"];
+const META_HEAVY = ["prayers", "calendar", "churches", "communication", "emaildocs", "usage"];
 const RUNS_FULL_MS = 10 * 60e3, META_HEAVY_MS = 5 * 60e3;
 const runSortKey = (a, b) => (b.run_date || "").localeCompare(a.run_date || "") || (b.run_key || "").localeCompare(a.run_key || "");
 const testSortKey = (a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0);
@@ -1077,6 +1088,7 @@ async function load() {
   state.cal = m.calendar || null;         // the church Google Calendar, read hourly by the PC (Update-Calendar.ps1)
   state.emailDocs = m.emaildocs || null;  // the weekly email's Google Doc per Sunday (Update-EmailDoc.ps1, 2026-12-06)
   state.prayerList = m.prayers || null;   // who prayed the closing prayer, per service (Learn-PrayerVoices.ps1, 2026-12-13)
+  state.usage = m.usage || null;          // the database's own data use per day (Update-Usage.ps1, Admin tab; 2026-12-27)
   state.churchMap = m.churches || null;  // church locations for the Greetings map (Update-ChurchMap.ps1, 2026-11-22)
   state.watching = m.viewers || null;   // watching / listening now (stream_meta 'viewers'; state.viewers is the Viewers tab) (Watch-Viewers.ps1 + publish\live-viewers.js, 2026-11-18)
 }
@@ -3743,7 +3755,10 @@ function renderAdmin() {
   // at the very bottom: who prayed the closing prayer (Russ, 2026-12-13)
   const pbox = el("section", { class: "card", id: "prayerList" });
   drawPrayers(pbox);
-  screen(box, pbox);
+  // the database's own data use (Russ, 2026-12-27: "can you track it and put it on the stream admin page?")
+  const ubox = el("section", { class: "card", id: "usageCard" });
+  drawUsage(ubox);
+  screen(box, ubox, pbox);
   refreshAdmin(state.adminNote);
   loadPrayerNames().then(() => { const b = $("#prayerList"); if (b) drawPrayers(b); });
 }
@@ -3753,6 +3768,57 @@ function renderAdmin() {
 // from the church PC (stream_meta 'prayers': the 2026 prayer clips + the live listener, analyze\prayer_voices.py); a
 // name filled in here goes to stream_prayer_names (stream_set_prayer_name, supabase\stream_status_16.sql), the PC learns
 // the voice within a minute (Learn-PrayerVoices.ps1), and from then on the live card names that voice by itself.
+// Database usage (Supabase): data sent out (egress) and log ingestion per day, from stream_meta 'usage' (written once a
+// day by scripts\Update-Usage.ps1 with a read-only token; the first days were read by hand from the dashboard). Shown
+// against both plans so it is clear whether the Free plan would do (Russ, 2026-12-27: "can I remove the Pro and still be
+// good in 2027?"). Rates use the last 7 full days; a month = 30 days.
+const USAGE_LIMITS = { free: { egress: 5e9, logs: 1e9 }, pro: { egress: 250e9, logs: 20e9 } };
+const DEMO_USAGE = { at: "2026-12-27T14:10:00-06:00", plan: "pro", cycleStart: "2026-12-27", cycleEnd: "2027-01-27", source: "demo: the hand-read days",
+  days: [["2026-12-20", 996e6, null], ["2026-12-21", 910e6, 139e6], ["2026-12-22", 658e6, null], ["2026-12-23", 617e6, null], ["2026-12-24", 616e6, 100e6],
+         ["2026-12-25", 782e6, 125e6], ["2026-12-26", 607e6, 102e6], ["2026-12-27", 23e6, 22.6e6, true]].map(([date, egress, logs, partial]) => ({ date, egress, logs, partial: !!partial })) };
+const fmtBytes = (b) => b == null || !isFinite(b) ? "–" : b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.round(b / 1e6)} MB`;
+function drawUsage(box) {
+  const U = state.usage || (demo ? DEMO_USAGE : null);
+  const head = el("h2", {}, "Database usage (Supabase)");
+  if (!U || !Array.isArray(U.days) || !U.days.length) {
+    box.replaceChildren(head, el("p", { class: "hint" }, "Waiting for the first reading. Add the read-only token on the church PC (Setup-Secrets, option 11)."));
+    return;
+  }
+  const limits = U.limits || USAGE_LIMITS;
+  const days = U.days.filter(d => d && d.date).slice().sort((a, b) => a.date.localeCompare(b.date));
+  const full = days.filter(d => !d.partial);
+  const last = (k) => full.filter(d => d[k] != null).slice(-7);
+  const avg = (k) => { const a = last(k); return a.length ? a.reduce((s, d) => s + d[k], 0) / a.length : null; };
+  const perDay = { egress: avg("egress"), logs: avg("logs") };
+  const month = { egress: perDay.egress == null ? null : perDay.egress * 30, logs: perDay.logs == null ? null : perDay.logs * 30 };
+  const soFar = (k) => days.filter(d => d.date >= (U.cycleStart || "") && d[k] != null).reduce((s, d) => s + d[k], 0);
+  const fits = (v, max) => v == null ? el("span", { class: "hint" }, "–") : el("span", {},
+    el("span", { class: v <= max ? "ufit ok" : "ufit bad" }, v <= max ? "fits" : "too much"), el("span", { class: "hint" }, ` ${Math.round(v / max * 100)}%`));
+  const planName = (p) => ({ pro: "Pro", free: "Free" }[String(p || "").toLowerCase()] || p || "?");
+  const fmtD = (s) => s ? fmtShortDay(parseYmd(s)) : "?";
+  const sum = el("table", { class: "utable usum" },
+    el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", { title: "Average of the last 7 full days" }, "Per day"), el("th", { title: "30 days at the last 7 days' rate" }, "Per month"),
+      el("th", { class: "ucycle", title: "Since the billing cycle began" }, "This cycle"), el("th", {}, "Free plan"), el("th", {}, "Pro plan"))),
+    el("tbody", {}, ...[["egress", "Data out"], ["logs", "Logs"]].map(([k, label]) => el("tr", {},
+      el("th", { scope: "row" }, label), el("td", {}, fmtBytes(perDay[k])), el("td", {}, fmtBytes(month[k])), el("td", { class: "ucycle" }, fmtBytes(soFar(k))),
+      el("td", { title: `Free plan: ${fmtBytes(limits.free[k])} a month` }, fits(month[k], limits.free[k])),
+      el("td", { title: `Pro plan: ${fmtBytes(limits.pro[k])} a month` }, fits(month[k], limits.pro[k]))))));
+  // per day: the bar is the day against the Free plan's daily share (limit / 30); past it the bar turns orange
+  const bar = (v, max) => v == null ? el("span", { class: "hint" }, "not read") : el("div", { class: "ubar", title: `${Math.round(v / max * 100)}% of the Free plan's daily share (${fmtBytes(max)})` },
+    el("em", {}, fmtBytes(v)), el("div", { class: "utrack" }, el("span", { class: v > max ? "over" : "", style: `width:${Math.max(2, Math.min(100, v / max / 4 * 100))}%` })));
+  const dayTable = sortTable("usage", [
+    { key: "date", label: "Day (UTC)", val: d => d.date, nowrap: true, cell: d => el("span", {}, fmtD(d.date), d.partial ? el("span", { class: "hint" }, " (part)") : null) },
+    { key: "egress", label: "Data out", val: d => d.egress ?? -1, num: true, cell: d => bar(d.egress, limits.free.egress / 30), tip: "Data the database sent out that day. The bar's full width is 4x the Free plan's daily share." },
+    { key: "logs", label: "Logs", val: d => d.logs ?? -1, num: true, cell: d => bar(d.logs, limits.free.logs / 30), tip: "Log data the database took in that day. The bar's full width is 4x the Free plan's daily share." },
+  ], days, { key: "date", dir: "desc" }, 60);
+  const fitsFree = month.egress != null && month.logs != null && month.egress <= limits.free.egress && month.logs <= limits.free.logs;
+  box.replaceChildren(head,
+    el("p", { class: "hint", style: "margin:0 0 8px" }, `Plan: ${planName(U.plan)} · billing cycle ${fmtD(U.cycleStart)} to ${fmtD(U.cycleEnd)} · `,
+      `updated ${U.at ? ago(new Date(U.at)) : "?"}`, U.source ? ` · ${U.source}` : ""),
+    el("p", { style: "margin:0 0 10px" }, el("b", {}, fitsFree ? "At the last 7 days' rate, the Free plan would be enough." : "At the last 7 days' rate, the Free plan would NOT be enough."),
+      " Days are UTC, as on Supabase's own usage page."),
+    el("div", { class: "uscroll" }, sum), dayTable);
+}
 async function loadPrayerNames() {
   if (demo || !state.sb) return;
   const { data, error } = await state.sb.from("stream_prayer_names").select("*");
