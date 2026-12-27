@@ -2570,15 +2570,26 @@ function easterOf(y) {
 // ... we do this every year"): Palm Sunday, Good Friday, Easter and Christmas, every year, bold, at the top of the box
 // + "Add Memorial Day and Labor Day to the calendar also bold them too" (Russ): last Monday of May, first Monday of September
 // + "Add Sunday's school starts the Sunday after Labor Day bold that also" (Russ)
-const CAL_HOLIDAYS = new Set(["Palm Sunday", "Good Friday", "Easter", "Memorial Day", "Labor Day", "Sunday School Starts", "Last Day of Sunday School", "Mother's Day (Trustees serve)", "Father's Day", "Christmas"]);   // + Mother's / Father's Day (Russ 2026-12-27: "for Mother's Day put parentheses trustees serve")
+const CAL_HOLIDAYS = new Set(["Palm Sunday", "Good Friday", "Easter", "Memorial Day", "Labor Day", "Sunday School Starts", "Last Day of Sunday School", "Mother's Day (Trustees serve)", "Father's Day", "Youth Fellowship Weekend", "Christmas"]);   // + Mother's / Father's Day (Russ 2026-12-27: "for Mother's Day put parentheses trustees serve")
 function calHolidays(y, mo) {   // { day: [lines] } for month mo (0-11) of year y
   const e = easterOf(y), gf = new Date(y, e.getMonth(), e.getDate() - 2), ps = new Date(y, e.getMonth(), e.getDate() - 7), out = {};
   const may31 = new Date(y, 4, 31), mem = new Date(y, 4, 31 - ((may31.getDay() + 6) % 7));   // last Monday of May
   const sep1 = new Date(y, 8, 1), lab = new Date(y, 8, 1 + ((8 - sep1.getDay()) % 7));       // first Monday of September
-  for (const [dt, name] of [[ps, "Palm Sunday"], [gf, "Good Friday"], [e, "Easter"], [mem, "Memorial Day"], [lab, "Labor Day"], [new Date(y, 8, lab.getDate() + 6), "Sunday School Starts"], [new Date(y, 4, mem.getDate() - 1), "Last Day of Sunday School"],   // the Sunday before Memorial Day (Russ 2026-12-27)
-    [new Date(y, 4, 1 + ((7 - new Date(y, 4, 1).getDay()) % 7) + 7), "Mother's Day (Trustees serve)"], [new Date(y, 5, 1 + ((7 - new Date(y, 5, 1).getDay()) % 7) + 14), "Father's Day"], [new Date(y, 11, 25), "Christmas"]]) if (dt.getMonth() === mo) (out[String(dt.getDate())] = out[String(dt.getDate())] || []).push(name);
+  const sun1 = (m) => new Date(y, m, 1 + ((7 - new Date(y, m, 1).getDay()) % 7));   // first Sunday of month m
+  for (const [dt, name] of [
+    [ps, "Palm Sunday"], [gf, "Good Friday"], [e, "Easter"], [mem, "Memorial Day"], [lab, "Labor Day"],
+    [new Date(y, 8, lab.getDate() + 6), "Sunday School Starts"],
+    [new Date(y, 4, mem.getDate() - 1), "Last Day of Sunday School"],                           // the Sunday before Memorial Day
+    [new Date(y, 4, sun1(4).getDate() + 7), "Mother's Day (Trustees serve)"],                   // 2nd Sunday of May
+    [new Date(y, 5, sun1(5).getDate() + 7), "Youth Fellowship Weekend"],                         // 2nd Sunday of June (Russ 2026-12-27)
+    [new Date(y, 5, sun1(5).getDate() + 14), "Father's Day"],                                    // 3rd Sunday of June
+    [new Date(y, 11, 25), "Christmas"],
+  ]) if (mo == null || dt.getMonth() === mo) (out[mo == null ? ymd(dt) : String(dt.getDate())] = out[mo == null ? ymd(dt) : String(dt.getDate())] || []).push(name);
   return out;
 }
+// the yearly days in the Lookaheads too, except these four (Russ, 2026-12-27: "Do not put Memorial Day or Labor Day in the
+// look ahead", Mother's / Father's Day "not in the lookaheads")
+const CAL_NOT_LOOKAHEAD = /^\s*(memorial|labor|mother.?s|father.?s)\s+day\b/i;
 function calendarPicture(T, d) {
   // the church Google Calendar when the PC has read it (stream_meta 'calendar'), else the template's copy
   const cal = (state.cal && state.cal.months) || (T && T.calendar) || {};
@@ -2727,12 +2738,21 @@ function commHtml(row) {
     const keepTitle = calKeep(T);
     for (const e of state.cal.events) {
       // never Memorial Day or Labor Day in the Lookaheads (Russ, 2026-12-27: "Do not put Memorial Day or Labor Day in the look ahead")
-      if (e.date < after || e.date > until || !keepTitle(e.title) || /^\s*(memorial|labor|mother.?s|father.?s)\s+day\b/i.test(e.title)) continue;
+      if (e.date < after || e.date > until || !keepTitle(e.title) || CAL_NOT_LOOKAHEAD.test(e.title)) continue;
       const g = groups.get(e.title) || { title: e.title, time: e.time, dates: [] };
       g.dates.push(e.date); if (g.time !== e.time) g.time = ""; groups.set(e.title, g);
     }
+    // the yearly days (Palm Sunday, Easter, Sunday School, Youth Fellowship, Christmas, ...) when they fall in the range,
+    // bold like the others; not twice when the church calendar already has that title on that day
+    for (const y of [d.getFullYear(), d.getFullYear() + 1]) for (const [dt, names] of Object.entries(calHolidays(y))) for (const name of names) {
+      if (dt < after || dt > until || CAL_NOT_LOOKAHEAD.test(name)) continue;
+      if (state.cal.events.some(e => e.date === dt && String(e.title).trim().toLowerCase() === name.toLowerCase())) continue;
+      const g = groups.get(name) || { title: name, time: "", dates: [] };
+      if (!g.dates.includes(dt)) g.dates.push(dt); groups.set(name, g);
+    }
+    for (const g of groups.values()) g.dates.sort();
     const day = (x) => { const t = parseYmd(x); return t.toLocaleDateString("en-US", t.getFullYear() !== d.getFullYear() ? { month: "long", day: "numeric", year: "numeric" } : { month: "long", day: "numeric" }); };
-    looks = [...groups.values()].map(g => fmtTimes(`<b>${esc(g.title)}</b>${g.time ? " (" + esc(g.time) + ")" : ""}: ${g.dates.map(day).join(", ")}`));
+    looks = [...groups.values()].sort((a, b) => a.dates[0] < b.dates[0] ? -1 : a.dates[0] > b.dates[0] ? 1 : 0).map(g => fmtTimes(`<b>${esc(g.title)}</b>${g.time ? " (" + esc(g.time) + ")" : ""}: ${g.dates.map(day).join(", ")}`));
   }
   const greet = (both.greetings || []).map(g => g.church ? esc(greetName(g)) : esc(g.heard));
   const coll = ((state.cal && state.cal.collections) || {})[row.service_date.slice(0, 7)] || (T.collections || {})[String(d.getMonth() + 1)];
