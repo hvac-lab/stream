@@ -2652,7 +2652,7 @@ function calendarPicture(T, d) {
     g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
     g.strokeStyle = "#111"; g.lineWidth = 1; g.textBaseline = "alphabetic";
     let y = 0;
-    g.fillStyle = "#333"; g.font = "italic 13px Georgia, serif"; g.textAlign = "left"; g.fillText("Lord willing…", 4, y + 14);
+    g.fillStyle = "#333"; g.font = "italic 13px Arial, sans-serif"; g.textAlign = "left"; g.fillText("Lord willing…", 4, y + 14);
     y += top;
     g.strokeRect(0.5, y + 0.5, W - 1, head);
     g.fillStyle = "#111"; g.textAlign = "center"; g.font = "bold 26px Arial, sans-serif";
@@ -2706,7 +2706,8 @@ function calendarPicture(T, d) {
   calCache.set(key, res);
   return res;
 }
-const COMM_FONT ="font-family: 'Times New Roman', Georgia, serif; font-size: 16px; color: #111; line-height: 1.35;";
+// Arial = Gmail's own message font (Russ 2026-12-28: "What font does Gmail use" -> "Yes" to Arial; was Times New Roman)
+const COMM_FONT ="font-family: Arial, Helvetica, sans-serif; font-size: 16px; color: #111; line-height: 1.35;";
 function commHtml(row) {
   const T = state.comm || (demo ? DEMO_COMM : {});
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -2819,7 +2820,9 @@ function commHtml(row) {
 }
 // every link in the email opens in a new tab on a PC (Russ, 2026-11-22: "If they click any link on a PC, it should
 // open in a new tab"); also for an email saved before this
-const newTabLinks = (html) => String(html || "").replace(/<a\b(?![^>]*\btarget=)/gi, '<a target="_blank" rel="noopener"');
+// saved emails / drafts from before 2026-12-28 still name Times New Roman: shown, copied and sent in Arial too
+const arialFont = (html) => String(html || "").replace(/font-family:\s*(?:&quot;|'|")?Times New Roman(?:&quot;|'|")?\s*,\s*Georgia\s*,\s*serif/gi, "font-family: Arial, Helvetica, sans-serif");
+const newTabLinks = (html) => arialFont(html).replace(/<a\b(?![^>]*\btarget=)/gi, '<a target="_blank" rel="noopener"');
 const DEMO_COMM = { collections: { 11: "ACCFS", 12: "General Fund AND Building Fund" },
   lookaheads: ["<b>Communion</b> at Morris North = April 10, 2027"],
   churchInfo: ["Morris North Apostolic Christian Church address: <b>418 Birch Ave</b>, Morris, MN 56267"],
@@ -4294,7 +4297,7 @@ async function boot() {
     state.comm = R.comm || null; state.cal = R.cal || null; state.runs = R.runs || [];
     const row = R.row, T = state.comm || {};
     const pic = calendarPicture(T, parseYmd(row.service_date));
-    const html = row.email_html ? fillCalPics(row.email_html, pic) : commHtml(row);
+    const html = row.email_html ? arialFont(fillCalPics(row.email_html, pic)) : commHtml(row);
     window.__MN_EMAIL = { subject: commSubject(T, row.service_date), html };
     return;
   }
